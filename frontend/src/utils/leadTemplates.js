@@ -1,6 +1,57 @@
 const PLACEHOLDER_EMAILS = new Set(['pending@user.com']);
 const PLACEHOLDER_PINCODES = new Set(['000000']);
 
+export const STATUS_OPTIONS = [
+  { value: 'pending', label: 'New' },
+  { value: 'contacted', label: 'Contacted' },
+  { value: 'follow_up', label: 'Follow-Up' },
+  { value: 'docs_pending', label: 'Docs Pending' },
+  { value: 'qualified', label: 'Qualified' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'disbursed', label: 'Disbursed' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'not_interested', label: 'Not Interested' },
+  { value: 'closed', label: 'Closed' }
+];
+
+export const STATUS_LABEL_MAP = Object.fromEntries(
+  STATUS_OPTIONS.map((opt) => [opt.value, opt.label])
+);
+
+export const LOAN_TYPE_OPTIONS = [
+  'Home Loan',
+  'Loan Against Property',
+  'Personal Loan',
+  'Business Loan',
+  'Vehicle Loan',
+  'Education Loan',
+  'Gold Loan',
+  'General'
+];
+
+export const EMPLOYMENT_OPTIONS = [
+  'Salaried',
+  'Self-Employed',
+  'Business Owner',
+  'Professional',
+  'Student',
+  'Other'
+];
+
+export const PRIORITY_OPTIONS = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'urgent', label: 'Urgent' }
+];
+
+export const CLOSED_STATUSES = new Set([
+  'disbursed',
+  'rejected',
+  'not_interested',
+  'closed'
+]);
+
 function cleanField(value) {
   return String(value ?? '').trim();
 }
@@ -32,6 +83,14 @@ export function formatTimestampIST(value) {
   return `${formatted} IST`;
 }
 
+export function toDateTimeLocalValue(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function normalizePhoneForWhatsApp(phone) {
   const digits = String(phone ?? '').replace(/\D/g, '');
   if (!digits) return '';
@@ -41,8 +100,39 @@ export function normalizePhoneForWhatsApp(phone) {
 }
 
 export function formatStatusLabel(status) {
-  const raw = cleanField(status) || 'pending';
-  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  const key = cleanField(status).toLowerCase() || 'pending';
+  return STATUS_LABEL_MAP[key] || (key.charAt(0).toUpperCase() + key.slice(1));
+}
+
+export function formatPriorityLabel(priority) {
+  const key = cleanField(priority).toLowerCase() || 'medium';
+  return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+export function getFollowUpState(lead) {
+  const raw = lead?.next_follow_up_at;
+  if (!raw) return null;
+  const due = new Date(raw);
+  if (Number.isNaN(due.getTime())) return null;
+
+  const status = cleanField(lead?.status).toLowerCase() || 'pending';
+  const isClosed = CLOSED_STATUSES.has(status);
+  const now = new Date();
+  const formatted = formatTimestampIST(due);
+
+  const dayKey = (d) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+
+  if (isClosed) {
+    return { key: 'done', label: formatted };
+  }
+  if (due.getTime() < now.getTime()) {
+    return { key: 'overdue', label: `Overdue · ${formatted}` };
+  }
+  if (dayKey(due) === dayKey(now)) {
+    return { key: 'today', label: `Today · ${formatted}` };
+  }
+  return { key: 'upcoming', label: formatted };
 }
 
 export function normalizeLeadForDisplay(lead = {}) {
@@ -56,7 +146,8 @@ export function normalizeLeadForDisplay(lead = {}) {
   const rawEmployment = cleanField(lead.employment);
   const rawPromoCode = cleanField(lead.promo_code ?? lead.promoCode);
   const rawAmount = lead.loan_amount ?? lead.loanAmount;
-  const rawStatus = cleanField(lead.status) || 'pending';
+  const rawStatus = cleanField(lead.status).toLowerCase() || 'pending';
+  const rawPriority = cleanField(lead.priority).toLowerCase() || 'medium';
   const createdAt = lead.created_at ?? lead.createdAt ?? null;
 
   const isQuickLead =
@@ -86,19 +177,29 @@ export function normalizeLeadForDisplay(lead = {}) {
     whatsappUrl: waDigits ? `https://wa.me/${waDigits}` : '',
     email,
     amountFormatted: formatIndianAmount(rawAmount),
-    purpose: isQuickLead ? 'General Enquiry' : (rawPurpose || 'General Enquiry'),
+    rawPurpose,
+    purpose: rawPurpose.toLowerCase() === 'general' ? 'General Enquiry' : (rawPurpose || 'General Enquiry'),
     employment: rawEmployment,
     address: rawAddress,
     pincode,
     location,
     promoCode: rawPromoCode,
-    status: rawStatus.toLowerCase(),
+    status: rawStatus,
     statusLabel: formatStatusLabel(rawStatus),
+    priority: rawPriority,
+    priorityLabel: formatPriorityLabel(rawPriority),
+    assignedTo: cleanField(lead.assigned_to ?? lead.assignedTo),
+    lenderPartner: cleanField(lead.lender_partner ?? lead.lenderPartner),
+    nextAction: cleanField(lead.next_action ?? lead.nextAction),
+    remarks: cleanField(lead.remarks ?? lead.remarks_preview),
+    cibilScore: lead.cibil_score ?? lead.cibilScore ?? '',
+    monthlyIncome: lead.monthly_income ?? lead.monthlyIncome ?? '',
     timeFormatted: formatTimestampIST(createdAt)
   };
 }
 
-export function buildLeadShareTemplates(lead) {
+export function buildLeadShareTemplates(lead, options = {}) {
+  const includeInternal = Boolean(options.includeInternal);
   const d = normalizeLeadForDisplay(lead);
   const ref = d.id !== '' ? `#${d.id}` : 'N/A';
 
@@ -114,9 +215,17 @@ export function buildLeadShareTemplates(lead) {
   if (d.employment) standardLines.push(`• Employment: ${d.employment}`);
   if (d.location) standardLines.push(`• Location: ${d.location}`);
   if (d.promoCode) standardLines.push(`• Promo Code: ${d.promoCode}`);
-  standardLines.push(`• Status: ${d.statusLabel}`);
+  if (d.cibilScore) standardLines.push(`• CIBIL: ${d.cibilScore}`);
+  if (d.monthlyIncome) standardLines.push(`• Monthly Income: ${formatIndianAmount(d.monthlyIncome)}`);
+  if (d.lenderPartner) standardLines.push(`• Lender: ${d.lenderPartner}`);
+  standardLines.push(`• Status: ${d.statusLabel} (${d.priorityLabel})`);
+  if (d.assignedTo) standardLines.push(`• Assigned To: ${d.assignedTo}`);
   standardLines.push(`• Source: ${d.sourceLabel}`);
   standardLines.push(`• Received: ${d.timeFormatted}`);
+  if (includeInternal) {
+    if (d.nextAction) standardLines.push(`• Next Action: ${d.nextAction}`);
+    if (d.remarks) standardLines.push(`• Remarks: ${d.remarks}`);
+  }
   if (d.whatsappUrl) {
     standardLines.push('━━━━━━━━━━━━━━━━━━');
     standardLines.push(`Chat: ${d.whatsappUrl}`);
@@ -131,9 +240,14 @@ export function buildLeadShareTemplates(lead) {
   ];
   if (d.name) partnerLines.push(`Applicant: ${d.name}`);
   if (d.employment) partnerLines.push(`Profile: ${d.employment}`);
+  if (d.cibilScore) partnerLines.push(`CIBIL Score: ${d.cibilScore}`);
+  if (d.monthlyIncome) partnerLines.push(`Net Monthly Income: ${formatIndianAmount(d.monthlyIncome)}`);
   if (d.location) partnerLines.push(`Location: ${d.location}`);
   if (d.phone) partnerLines.push(`Contact: ${d.phone}`);
   if (d.email) partnerLines.push(`Email: ${d.email}`);
+  if (includeInternal && d.remarks) {
+    partnerLines.push(`Notes: ${d.remarks}`);
+  }
   partnerLines.push('');
   partnerLines.push('Please share eligibility and next steps. Thank you!');
 
@@ -154,7 +268,7 @@ export function buildApplicantConfirmationText(summary) {
   const d = normalizeLeadForDisplay(summary);
   const ref = d.id !== '' ? `#${d.id}` : 'Pending';
   const lines = [
-    `Loansolutions Application Confirmation`,
+    'Loansolutions Application Confirmation',
     `Reference ID: ${ref}`,
     `Loan Type: ${d.purpose}`,
     `Amount: ${d.amountFormatted}`
@@ -177,4 +291,3 @@ export function getTelegramDeliveryState(lead) {
   }
   return { key: 'unsent', label: 'Not sent' };
 }
-

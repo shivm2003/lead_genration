@@ -3,6 +3,36 @@ const TELEGRAM_MAX_LENGTH = 4096;
 const PLACEHOLDER_EMAILS = new Set(['pending@user.com']);
 const PLACEHOLDER_PINCODES = new Set(['000000']);
 
+const STATUS_LABEL_MAP = {
+  pending: 'New',
+  contacted: 'Contacted',
+  follow_up: 'Follow-Up',
+  docs_pending: 'Docs Pending',
+  qualified: 'Qualified',
+  approved: 'Approved',
+  disbursed: 'Disbursed',
+  rejected: 'Rejected',
+  not_interested: 'Not Interested',
+  closed: 'Closed'
+};
+
+const PRIORITY_BADGE_MAP = {
+  low: '🟢 Low',
+  medium: '🔵 Medium',
+  high: '🟠 High',
+  urgent: '🔴 Urgent'
+};
+
+const LOAN_TYPE_SHORT_MAP = {
+  hl: 'Home Loan',
+  lap: 'Loan Against Property',
+  pl: 'Personal Loan',
+  bl: 'Business Loan',
+  vl: 'Vehicle Loan',
+  el: 'Education Loan',
+  gl: 'Gold Loan'
+};
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -13,6 +43,12 @@ function escapeHtml(value) {
 function cleanField(value) {
   const trimmed = String(value ?? '').trim();
   return trimmed || '';
+}
+
+function clipText(value, maxLength = 500) {
+  const str = String(value ?? '');
+  if (str.length <= maxLength) return str;
+  return `${str.slice(0, maxLength - 1)}…`;
 }
 
 function formatIndianAmount(amount) {
@@ -51,8 +87,13 @@ function normalizePhoneForWhatsApp(phone) {
 }
 
 function formatStatusLabel(status) {
-  const raw = cleanField(status) || 'pending';
-  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  const key = cleanField(status).toLowerCase() || 'pending';
+  return STATUS_LABEL_MAP[key] || (key.charAt(0).toUpperCase() + key.slice(1));
+}
+
+function formatPriorityBadge(priority) {
+  const key = cleanField(priority).toLowerCase() || 'medium';
+  return PRIORITY_BADGE_MAP[key] || `🔵 ${key.charAt(0).toUpperCase() + key.slice(1)}`;
 }
 
 function normalizeLeadForDisplay(lead = {}) {
@@ -66,8 +107,10 @@ function normalizeLeadForDisplay(lead = {}) {
   const rawEmployment = cleanField(lead.employment);
   const rawPromoCode = cleanField(lead.promo_code ?? lead.promoCode);
   const rawAmount = lead.loan_amount ?? lead.loanAmount;
-  const rawStatus = cleanField(lead.status) || 'pending';
+  const rawStatus = cleanField(lead.status).toLowerCase() || 'pending';
+  const rawPriority = cleanField(lead.priority).toLowerCase() || 'medium';
   const createdAt = lead.created_at ?? lead.createdAt ?? null;
+  const nextFollowUpAt = lead.next_follow_up_at ?? lead.nextFollowUpAt ?? null;
 
   const isQuickLead =
     rawName.toLowerCase() === 'quick lead' &&
@@ -94,7 +137,7 @@ function normalizeLeadForDisplay(lead = {}) {
     whatsappUrl: waDigits ? `https://wa.me/${waDigits}` : '',
     email,
     amountFormatted: formatIndianAmount(rawAmount),
-    purpose: isQuickLead ? 'General Enquiry' : (rawPurpose || 'General Enquiry'),
+    purpose: rawPurpose.toLowerCase() === 'general' ? 'General Enquiry' : (rawPurpose || 'General Enquiry'),
     employment: rawEmployment,
     address: rawAddress,
     pincode,
@@ -102,6 +145,16 @@ function normalizeLeadForDisplay(lead = {}) {
     promoCode: rawPromoCode,
     status: rawStatus,
     statusLabel: formatStatusLabel(rawStatus),
+    priority: rawPriority,
+    priorityBadge: formatPriorityBadge(rawPriority),
+    assignedTo: cleanField(lead.assigned_to ?? lead.assignedTo),
+    lenderPartner: cleanField(lead.lender_partner ?? lead.lenderPartner),
+    nextAction: cleanField(lead.next_action ?? lead.nextAction),
+    remarks: cleanField(lead.remarks),
+    cibilScore: lead.cibil_score ?? lead.cibilScore ?? '',
+    monthlyIncome: lead.monthly_income ?? lead.monthlyIncome ?? '',
+    nextFollowUpAt,
+    nextFollowUpFormatted: nextFollowUpAt ? formatTimestampIST(nextFollowUpAt) : '',
     timeFormatted: formatTimestampIST(createdAt)
   };
 }
@@ -112,12 +165,6 @@ function truncateTelegramText(text, maxLength = TELEGRAM_MAX_LENGTH) {
   return text.slice(0, maxLength - suffix.length) + suffix;
 }
 
-function clipText(value, maxLength = 500) {
-  const str = String(value ?? '');
-  if (str.length <= maxLength) return str;
-  return `${str.slice(0, maxLength - 1)}…`;
-}
-
 function buildTelegramLeadHtml(lead) {
   const d = normalizeLeadForDisplay(lead);
   const idPart = d.id !== '' ? ` (#${escapeHtml(d.id)})` : '';
@@ -125,10 +172,10 @@ function buildTelegramLeadHtml(lead) {
     ? `⚡ <b>New Quick Lead${idPart}</b>`
     : `🔔 <b>New Loan Application${idPart}</b>`;
 
-  const lines = [heading, ''];
+  const lines = [heading, '━━━━━━━━━━━━━━━━━━'];
 
   if (d.name) lines.push(`👤 <b>Name:</b> ${escapeHtml(clipText(d.name, 200))}`);
-  if (d.phone) lines.push(`📱 <b>Phone:</b> ${escapeHtml(clipText(d.phone, 60))}`);
+  if (d.phone) lines.push(`📱 <b>Phone:</b> <code>${escapeHtml(clipText(d.phone, 60))}</code>`);
   if (d.whatsappUrl) {
     lines.push(`💬 <b>WhatsApp:</b> <a href="${escapeHtml(d.whatsappUrl)}">${escapeHtml(d.whatsappUrl)}</a>`);
   }
@@ -140,9 +187,134 @@ function buildTelegramLeadHtml(lead) {
   if (d.employment) lines.push(`🏢 <b>Employment:</b> ${escapeHtml(clipText(d.employment, 120))}`);
   if (d.location) lines.push(`📍 <b>Location:</b> ${escapeHtml(clipText(d.location, 300))}`);
   if (d.promoCode) lines.push(`🏷️ <b>Promo Code:</b> ${escapeHtml(clipText(d.promoCode, 100))}`);
+  if (d.status && d.status !== 'pending') {
+    lines.push(`📊 <b>Status:</b> ${escapeHtml(d.statusLabel)}  |  ${escapeHtml(d.priorityBadge)}`);
+  }
+  if (d.assignedTo) lines.push(`👨‍💼 <b>Owner:</b> ${escapeHtml(clipText(d.assignedTo, 80))}`);
+  if (d.lenderPartner) lines.push(`🏦 <b>Lender:</b> ${escapeHtml(clipText(d.lenderPartner, 100))}`);
+  if (d.nextFollowUpFormatted) lines.push(`⏰ <b>Follow-Up:</b> ${escapeHtml(d.nextFollowUpFormatted)}`);
+  if (d.nextAction) lines.push(`🎯 <b>Next Action:</b> ${escapeHtml(clipText(d.nextAction, 200))}`);
+  if (d.remarks) lines.push(`📝 <b>Remarks:</b> ${escapeHtml(clipText(d.remarks, 400))}`);
   lines.push(`🕒 <b>Submitted:</b> ${escapeHtml(d.timeFormatted)}`);
 
   return truncateTelegramText(lines.join('\n'));
+}
+
+function buildFollowUpReminderHtml(lead, options = {}) {
+  const d = normalizeLeadForDisplay(lead);
+  const title = options.isCard
+    ? `📋 <b>LEAD CARD — #${escapeHtml(d.id)}</b>`
+    : `⏰ <b>FOLLOW-UP REMINDER — Lead #${escapeHtml(d.id)}</b>`;
+
+  const lines = [
+    title,
+    '━━━━━━━━━━━━━━━━━━',
+    `👤 <b>Applicant:</b> ${escapeHtml(clipText(d.displayName, 200))}`
+  ];
+
+  if (d.phone) lines.push(`📱 <b>Phone:</b> <code>${escapeHtml(clipText(d.phone, 60))}</code>`);
+  if (d.whatsappUrl) {
+    lines.push(`💬 <b>WhatsApp:</b> <a href="${escapeHtml(d.whatsappUrl)}">Open Chat</a>`);
+  }
+  if (d.email) lines.push(`📧 <b>Email:</b> ${escapeHtml(clipText(d.email, 200))}`);
+  lines.push(`💰 <b>Loan:</b> <b>${escapeHtml(d.amountFormatted)}</b> · ${escapeHtml(clipText(d.purpose, 100))}`);
+  lines.push(`📊 <b>Status:</b> ${escapeHtml(d.statusLabel)}  |  ${escapeHtml(d.priorityBadge)}`);
+  if (d.cibilScore) lines.push(`📈 <b>CIBIL:</b> ${escapeHtml(d.cibilScore)}`);
+  if (d.monthlyIncome) lines.push(`💵 <b>Income:</b> ${escapeHtml(formatIndianAmount(d.monthlyIncome))}/mo`);
+  if (d.assignedTo) lines.push(`👨‍💼 <b>Owner:</b> ${escapeHtml(clipText(d.assignedTo, 80))}`);
+  if (d.lenderPartner) lines.push(`🏦 <b>Lender:</b> ${escapeHtml(clipText(d.lenderPartner, 100))}`);
+  if (d.location) lines.push(`📍 <b>Location:</b> ${escapeHtml(clipText(d.location, 200))}`);
+
+  lines.push('━━━━━━━━━━━━━━━━━━');
+  lines.push(`🎯 <b>Next Action:</b> ${escapeHtml(clipText(d.nextAction || 'Call applicant & update status', 220))}`);
+  if (d.remarks) {
+    lines.push(`📝 <b>Last Remark:</b> ${escapeHtml(clipText(d.remarks, 500))}`);
+  }
+  if (d.nextFollowUpFormatted) {
+    lines.push(`🕒 <b>Scheduled:</b> ${escapeHtml(d.nextFollowUpFormatted)}`);
+  } else {
+    lines.push(`🕒 <b>Received:</b> ${escapeHtml(d.timeFormatted)}`);
+  }
+  lines.push('');
+  lines.push('<i>Tap a button below to update right from Telegram.</i>');
+
+  return truncateTelegramText(lines.join('\n'));
+}
+
+function buildLeadActionKeyboard(lead) {
+  const id = lead?.id;
+  if (!id || !/^\d+$/.test(String(id))) return null;
+  const d = normalizeLeadForDisplay(lead);
+
+  const row1 = [];
+  if (d.whatsappUrl) {
+    row1.push({ text: '💬 WhatsApp', url: d.whatsappUrl });
+  }
+  row1.push({ text: '🔄 Status', callback_data: `stmenu:${id}` });
+  row1.push({ text: '📋 Loan Type', callback_data: `ltmenu:${id}` });
+
+  const row2 = [
+    { text: '⏰ +2 Hours', callback_data: `fu:${id}:2h` },
+    { text: '📅 Tmrw 11AM', callback_data: `fu:${id}:tmrw` },
+    { text: '📆 +7 Days', callback_data: `fu:${id}:7d` }
+  ];
+
+  const row3 = [
+    { text: '📝 Add Remark', callback_data: `rem:${id}` },
+    { text: '✅ Close Lead', callback_data: `st:${id}:closed` }
+  ];
+
+  return { inline_keyboard: [row1, row2, row3] };
+}
+
+function buildStatusPickerKeyboard(leadId) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Contacted', callback_data: `st:${leadId}:contacted` },
+        { text: 'Follow-Up', callback_data: `st:${leadId}:follow_up` }
+      ],
+      [
+        { text: 'Docs Pending', callback_data: `st:${leadId}:docs_pending` },
+        { text: 'Qualified', callback_data: `st:${leadId}:qualified` }
+      ],
+      [
+        { text: 'Approved', callback_data: `st:${leadId}:approved` },
+        { text: 'Disbursed', callback_data: `st:${leadId}:disbursed` }
+      ],
+      [
+        { text: 'Rejected', callback_data: `st:${leadId}:rejected` },
+        { text: 'Not Interested', callback_data: `st:${leadId}:not_interested` }
+      ],
+      [
+        { text: 'Closed', callback_data: `st:${leadId}:closed` },
+        { text: '← Back', callback_data: `back:${leadId}` }
+      ]
+    ]
+  };
+}
+
+function buildLoanTypePickerKeyboard(leadId) {
+  return {
+    inline_keyboard: [
+      [
+        { text: '🏠 Home Loan', callback_data: `lt:${leadId}:hl` },
+        { text: '👤 Personal Loan', callback_data: `lt:${leadId}:pl` }
+      ],
+      [
+        { text: '💼 Business Loan', callback_data: `lt:${leadId}:bl` },
+        { text: '🏢 LAP', callback_data: `lt:${leadId}:lap` }
+      ],
+      [
+        { text: '🚗 Vehicle Loan', callback_data: `lt:${leadId}:vl` },
+        { text: '🎓 Education Loan', callback_data: `lt:${leadId}:el` }
+      ],
+      [
+        { text: '✨ Gold Loan', callback_data: `lt:${leadId}:gl` },
+        { text: '← Back', callback_data: `back:${leadId}` }
+      ]
+    ]
+  };
 }
 
 function buildLeadShareTemplates(lead) {
@@ -199,12 +371,19 @@ function buildLeadShareTemplates(lead) {
 
 module.exports = {
   TELEGRAM_MAX_LENGTH,
+  STATUS_LABEL_MAP,
+  LOAN_TYPE_SHORT_MAP,
   escapeHtml,
   formatIndianAmount,
   formatTimestampIST,
+  formatStatusLabel,
   normalizePhoneForWhatsApp,
   normalizeLeadForDisplay,
   truncateTelegramText,
   buildTelegramLeadHtml,
+  buildFollowUpReminderHtml,
+  buildLeadActionKeyboard,
+  buildStatusPickerKeyboard,
+  buildLoanTypePickerKeyboard,
   buildLeadShareTemplates
 };

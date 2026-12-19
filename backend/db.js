@@ -32,6 +32,17 @@ const initializeDatabase = async () => {
       employment VARCHAR(100),
       promo_code VARCHAR(100),
       status VARCHAR(50) DEFAULT 'pending',
+      remarks TEXT,
+      priority VARCHAR(20) DEFAULT 'medium',
+      assigned_to VARCHAR(100),
+      next_follow_up_at TIMESTAMP,
+      follow_up_reminded_at TIMESTAMP,
+      follow_up_reminded_for TIMESTAMP,
+      next_action VARCHAR(255),
+      lender_partner VARCHAR(120),
+      cibil_score SMALLINT,
+      monthly_income NUMERIC,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       telegram_sent_at TIMESTAMP,
       telegram_message_id BIGINT,
@@ -43,11 +54,22 @@ const initializeDatabase = async () => {
   `;
 
   const alterText = `
-    ALTER TABLE leads 
+    ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS pincode VARCHAR(20),
     ADD COLUMN IF NOT EXISTS address VARCHAR(255),
     ADD COLUMN IF NOT EXISTS employment VARCHAR(100),
     ADD COLUMN IF NOT EXISTS promo_code VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS remarks TEXT,
+    ADD COLUMN IF NOT EXISTS priority VARCHAR(20) DEFAULT 'medium',
+    ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS next_follow_up_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS follow_up_reminded_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS follow_up_reminded_for TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS next_action VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS lender_partner VARCHAR(120),
+    ADD COLUMN IF NOT EXISTS cibil_score SMALLINT,
+    ADD COLUMN IF NOT EXISTS monthly_income NUMERIC,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     ADD COLUMN IF NOT EXISTS telegram_sent_at TIMESTAMP,
     ADD COLUMN IF NOT EXISTS telegram_message_id BIGINT,
     ADD COLUMN IF NOT EXISTS telegram_attempts INTEGER DEFAULT 0,
@@ -56,19 +78,60 @@ const initializeDatabase = async () => {
     ADD COLUMN IF NOT EXISTS telegram_failed_permanently BOOLEAN DEFAULT FALSE;
   `;
 
+  const notesTableText = `
+    CREATE TABLE IF NOT EXISTS lead_notes (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      note_type VARCHAR(30) NOT NULL DEFAULT 'remark',
+      content TEXT NOT NULL,
+      is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+      due_at TIMESTAMP,
+      created_by VARCHAR(100) DEFAULT 'Admin',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `;
+
   const indexText = `
     CREATE INDEX IF NOT EXISTS idx_leads_telegram_pending
-    ON leads (telegram_next_retry_at)
-    WHERE telegram_sent_at IS NULL AND telegram_failed_permanently = FALSE;
+      ON leads (telegram_next_retry_at)
+      WHERE telegram_sent_at IS NULL AND telegram_failed_permanently = FALSE;
+
+    CREATE INDEX IF NOT EXISTS idx_leads_created_at_id
+      ON leads (created_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_leads_status_norm
+      ON leads (LOWER(COALESCE(status, 'pending')));
+
+    CREATE INDEX IF NOT EXISTS idx_leads_purpose
+      ON leads (purpose);
+
+    CREATE INDEX IF NOT EXISTS idx_leads_priority
+      ON leads (LOWER(COALESCE(priority, 'medium')));
+
+    CREATE INDEX IF NOT EXISTS idx_leads_assigned_to
+      ON leads (assigned_to);
+
+    CREATE INDEX IF NOT EXISTS idx_leads_follow_up
+      ON leads (next_follow_up_at)
+      WHERE next_follow_up_at IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_leads_follow_up_due_reminder
+      ON leads (next_follow_up_at)
+      WHERE next_follow_up_at IS NOT NULL AND follow_up_reminded_for IS DISTINCT FROM next_follow_up_at;
+
+    CREATE INDEX IF NOT EXISTS idx_lead_notes_lead_created
+      ON lead_notes (lead_id, created_at DESC);
   `;
 
   try {
     await pool.query(queryText);
     await pool.query(alterText);
+    await pool.query(notesTableText);
     await pool.query(indexText);
 
     console.log(
-      "Database initialized: 'leads' table is ready with updated schema."
+      "Database initialized: 'leads', 'lead_notes' tables and indexes are ready."
     );
   } catch (err) {
     console.error("Error initializing database:", err);

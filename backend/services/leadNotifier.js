@@ -1,4 +1,4 @@
-const { buildTelegramLeadHtml } = require('./leadTemplates');
+const { buildTelegramLeadHtml, buildLeadActionKeyboard } = require('./leadTemplates');
 const { getTelegramConfig, sendTelegramMessage } = require('./telegram');
 
 const MAX_BACKOFF_SECONDS = 3600;
@@ -20,7 +20,8 @@ async function deliverLeadNotification(pool, lead, options = {}) {
   const config = options.config || getTelegramConfig(options.env);
   const sendFn = options.sendFn || sendTelegramMessage;
   const text = buildTelegramLeadHtml(lead);
-  const result = await sendFn(text, { config });
+  const replyMarkup = buildLeadActionKeyboard(lead);
+  const result = await sendFn(text, { config, replyMarkup });
   const nextAttempt = (Number(lead.telegram_attempts) || 0) + 1;
 
   if (result.ok) {
