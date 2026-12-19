@@ -89,7 +89,18 @@ function Landing() {
       const data = await response.json().catch(() => ({}));
 
       if (response.ok) {
-        navigate('/success');
+        navigate('/success', {
+          state: {
+            leadSummary: {
+              leadId: data.leadId,
+              fullName: 'Quick Lead',
+              phone: cleanPhone,
+              loanAmount: cleanAmount || amount,
+              purpose: 'General',
+              createdAt: data.createdAt
+            }
+          }
+        });
       } else {
         setQuickError(data.error || 'Failed to submit. Please try again.');
       }

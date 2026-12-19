@@ -1,9 +1,42 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
+import {
+  normalizeLeadForDisplay,
+  buildApplicantConfirmationText
+} from '../utils/leadTemplates';
+
+const SUPPORT_WHATSAPP_NUMBER = '918112570656';
 
 function Success() {
+  const location = useLocation();
+  const leadSummary = location.state?.leadSummary || null;
+  const summaryInfo = leadSummary ? normalizeLeadForDisplay(leadSummary) : null;
+  const confirmationText = leadSummary ? buildApplicantConfirmationText(leadSummary) : '';
+  const [copiedRef, setCopiedRef] = useState(false);
+
   const canvasRef = useRef(null);
   const [show, setShow] = useState(false);
+
+  const handleCopySummary = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(confirmationText);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = confirmationText;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedRef(true);
+      setTimeout(() => setCopiedRef(false), 2000);
+    } catch {
+      setCopiedRef(false);
+    }
+  };
 
   useEffect(() => {
     setTimeout(() => setShow(true), 100);
@@ -111,6 +144,60 @@ function Success() {
         <p className="success-subtitle">
           Congratulations! Your loan application has been securely received by our team.
         </p>
+
+        {/* Submitted lead reference summary (shown when coming from a form submit) */}
+        {summaryInfo && (
+          <div
+            style={{
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '16px',
+              padding: '20px',
+              margin: '0 auto 24px',
+              maxWidth: '560px',
+              textAlign: 'left',
+              boxShadow: '0 10px 30px -15px rgba(15, 23, 42, 0.15)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '15px', color: '#0f172a' }}>Your Application Summary</strong>
+              {summaryInfo.id !== '' && (
+                <span style={{ background: '#eef2ff', color: '#4338ca', fontWeight: 700, fontSize: '13px', padding: '4px 10px', borderRadius: '999px' }}>
+                  Ref #{summaryInfo.id}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', fontSize: '14px', color: '#334155', marginBottom: '14px' }}>
+              <div><div style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Loan Type</div><strong>{summaryInfo.purpose}</strong></div>
+              <div><div style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Amount</div><strong>{summaryInfo.amountFormatted}</strong></div>
+              {summaryInfo.name && (
+                <div><div style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Applicant</div><strong>{summaryInfo.name}</strong></div>
+              )}
+              {summaryInfo.phone && (
+                <div><div style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Mobile</div><strong>{summaryInfo.phone}</strong></div>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="btn btn-secondary"
+                style={{ padding: '8px 14px', fontSize: '13px' }}
+              >
+                {copiedRef ? '✓ Copied!' : '📋 Copy Details'}
+              </button>
+              <a
+                href={`https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${encodeURIComponent(confirmationText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-whatsapp"
+                style={{ padding: '8px 14px', fontSize: '13px' }}
+              >
+                💬 Share on WhatsApp
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* Info cards */}
         <div className="success-info-grid">

@@ -117,7 +117,18 @@ function Application() {
       const data = await response.json();
 
       if (response.ok) {
-        navigate('/success');
+        navigate('/success', {
+          state: {
+            leadSummary: {
+              leadId: data.leadId,
+              fullName: formData.fullName,
+              phone: formData.phone,
+              loanAmount: formData.loanAmount,
+              purpose: formData.purpose,
+              createdAt: data.createdAt
+            }
+          }
+        });
       } else {
         throw new Error(data.error || 'Failed to submit application.');
       }

@@ -4,6 +4,7 @@ import Landing from './pages/Landing';
 import Calculator from './pages/Calculator';
 import Application from './pages/Application';
 import Success from './pages/Success';
+import Leads from './pages/Leads';
 import PersonalLoan from './pages/PersonalLoan';
 import BusinessLoan from './pages/BusinessLoan';
 import HomeLoan from './pages/HomeLoan';
@@ -104,6 +105,7 @@ function App() {
           <Route path="/calculator" element={<Calculator />} />
           <Route path="/application" element={<Application />} />
           <Route path="/success" element={<Success />} />
+          <Route path="/leads" element={<Leads />} />
           <Route path="/personal" element={<PersonalLoan />} />
           <Route path="/business" element={<BusinessLoan />} />
           <Route path="/home" element={<HomeLoan />} />
