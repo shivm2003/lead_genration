@@ -13,16 +13,19 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import { SharePhoneGraphic } from '../../components/BrandMarks';
 import GradientButton from '../../components/GradientButton';
 import InfoBanner from '../../components/InfoBanner';
 import { LOAN_AMOUNT_OPTIONS } from '../../data/staticData';
 import { api } from '../../services/api';
+import { useApplications } from '../../services/applicationsContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
 const REF_LOAN_TYPES = ['Home Loan', 'Loan Against Property', 'Auto Loan', 'Personal Loan', 'Education Loan', 'Business Loan'];
 
 export default function ReferEarnScreen({ navigation, route }) {
+  const { addReferral } = useApplications();
   const [mode, setMode] = useState(route.params?.initialTab === 'app' ? 'app' : 'loan');
 
   // Loan Refer form
@@ -53,13 +56,19 @@ export default function ReferEarnScreen({ navigation, route }) {
         pincode: '000000',
         promoCode: 'REFERRAL',
       });
+      addReferral({ name: friendName.trim(), loanType, amount: loanAmount });
       Alert.alert('Referral Submitted!', 'Thank you! We will contact your friend and notify you on updates.');
       setFriendName('');
       setFriendPhone('');
       setLoanType('');
       setLoanAmount('');
     } catch {
-      Alert.alert('Referral Saved', 'Thank you for referring! Our team will follow up shortly.');
+      addReferral({ name: friendName.trim(), loanType, amount: loanAmount });
+      Alert.alert('Referral Saved', 'Thank you for referring! It is now visible under Referral Leads.');
+      setFriendName('');
+      setFriendPhone('');
+      setLoanType('');
+      setLoanAmount('');
     } finally {
       setLoading(false);
     }
@@ -207,7 +216,7 @@ export default function ReferEarnScreen({ navigation, route }) {
       ) : (
         <View style={styles.card}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14, gap: 12 }}>
-            <Ionicons name="share-social" size={38} color={colors.bluePrimary} />
+            <SharePhoneGraphic size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.formTitle}>Refer Our App</Text>
               <Text style={styles.formSub}>
@@ -380,8 +389,8 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontSize: 13.5, color: colors.navy },
   rupee: { fontSize: 16, fontWeight: '800', color: colors.bluePrimary, marginRight: 8 },
-  dropLabel: { fontSize: 13, fontWeight: '700', color: colors.navy, marginRight: 8 },
-  dropVal: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.navy },
+  dropLabel: { fontSize: 12.5, fontWeight: '700', color: colors.navy, marginRight: 6 },
+  dropVal: { flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.navy, textAlign: 'right', marginRight: 6 },
   howWrap: { marginTop: 22, position: 'relative' },
   howPill: {
     position: 'absolute',
@@ -391,7 +400,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 5,
     borderRadius: radii.pill,
-    zIndex: 2,
+    zIndex: 10,
+    elevation: 6,
   },
   howPillText: { color: colors.white, fontSize: 13, fontWeight: '800' },
   howCard: {
@@ -436,3 +446,4 @@ const styles = StyleSheet.create({
   modalItem: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.borderLight },
   modalItemText: { fontSize: 15, fontWeight: '600', color: colors.navy },
 });
+

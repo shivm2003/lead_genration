@@ -71,13 +71,13 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
               style={[
                 styles.stepDot,
                 s.state === 'done' && { backgroundColor: idx === 0 ? colors.greenWhatsApp : colors.bluePrimary },
-                s.state === 'current' && { backgroundColor: '#94A3B8' },
+                s.state === 'current' && { backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bluePrimary },
               ]}
             >
               {s.state === 'done' ? (
                 <Ionicons name="checkmark" size={16} color={colors.white} />
               ) : (
-                <Text style={styles.stepNum}>{idx + 1}</Text>
+                <Text style={[styles.stepNum, s.state === 'current' && { color: colors.bluePrimary }]}>{idx + 1}</Text>
               )}
             </View>
             <Text style={styles.stepLabel}>{s.label}</Text>
@@ -142,7 +142,7 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
           activeOpacity={0.8}
         >
           <Ionicons name="headset" size={15} color={colors.bluePrimary} />
-          <Text style={styles.supportBtnText}>Contact Support</Text>
+          <Text style={styles.supportBtnText} numberOfLines={1}>Contact Support</Text>
         </TouchableOpacity>
       </View>
 
@@ -268,3 +268,4 @@ const styles = StyleSheet.create({
   },
   supportBtnText: { fontSize: 11, fontWeight: '700', color: colors.navy },
 });
+

@@ -16,6 +16,7 @@ import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
 import { api } from '../../services/api';
+import { useApplications } from '../../services/applicationsContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
@@ -32,7 +33,15 @@ const STEPPER = [
 ];
 
 export default function ApplicationDetailsScreen({ navigation, route }) {
+  const { addApplication } = useApplications();
   const draft = route.params?.draft || {};
+
+  const formatDob = (text) => {
+    const digits = text.replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+  };
 
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('Male');
@@ -68,7 +77,7 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
         phone: draft.phone || '0000000000',
         loanAmount: numericAmount,
         purpose: draft.loanType || 'Home Loan',
-        city: companyName || '',
+        city: '',
         pincode: '000000',
         employment: employmentType || '',
         promoCode: '',
@@ -76,9 +85,10 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
       if (res?.leadId) {
         refNo = `LS${new Date().getFullYear()}${String(res.leadId).padStart(6, '0')}`;
       }
-    } catch (err) {
-      // Keep UX smooth even if offline during demo
-      Alert.alert('Submitted Offline', 'Your enquiry is queued locally. You can track it now.');
+      addApplication({ id: refNo, loanType: draft.loanType || 'Home Loan', amount: draft.amount || '₹ 5,00,000' });
+    } catch {
+      addApplication({ id: refNo, loanType: draft.loanType || 'Home Loan', amount: draft.amount || '₹ 5,00,000' });
+      Alert.alert('Saved Locally', 'Unable to reach the server right now. Your enquiry is saved in My Applications.');
     } finally {
       setSubmitting(false);
     }
@@ -152,9 +162,11 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
               <TextInput
                 style={styles.input}
                 value={dob}
-                onChangeText={setDob}
+                onChangeText={(t) => setDob(formatDob(t))}
                 placeholder="DD/MM/YYYY"
                 placeholderTextColor={colors.textPlaceholder}
+                keyboardType="numeric"
+                maxLength={10}
               />
             </View>
           </View>
@@ -436,20 +448,20 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 12, color: colors.navy, paddingVertical: 0 },
   inputText: { flex: 1, fontSize: 11.5, color: colors.navy, fontWeight: '600' },
   rupee: { fontSize: 13, fontWeight: '800', color: colors.navy, marginRight: 4 },
-  genderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 38 },
-  radioItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  genderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 38, flexWrap: 'wrap', gap: 2 },
+  radioItem: { flexDirection: 'row', alignItems: 'center', gap: 2.5 },
   radioOuter: {
-    width: 15,
-    height: 15,
-    borderRadius: 8,
+    width: 13.5,
+    height: 13.5,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: colors.bluePrimary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   radioOuterActive: { borderColor: colors.bluePrimary },
-  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.bluePrimary },
-  radioText: { fontSize: 10.5, fontWeight: '600', color: colors.navy },
+  radioInner: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.bluePrimary },
+  radioText: { fontSize: 9.8, fontWeight: '600', color: colors.navy },
   secureStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -467,3 +479,4 @@ const styles = StyleSheet.create({
   modalItem: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.borderLight },
   modalItemText: { fontSize: 15, fontWeight: '600', color: colors.navy },
 });
+

@@ -283,8 +283,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderLight,
     backgroundColor: '#F6FAFF',
-    paddingVertical: 10,
-    paddingHorizontal: 2,
+    paddingVertical: 9,
+    paddingHorizontal: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
@@ -307,11 +307,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loanLabel: {
-    fontSize: 9.2,
+    fontSize: 8.6,
     fontWeight: '700',
     color: colors.navy,
     textAlign: 'center',
-    lineHeight: 11.5,
+    lineHeight: 11,
   },
   row2: { flexDirection: 'row', gap: 10 },
   label: { fontSize: 11.5, fontWeight: '700', color: colors.navy, marginBottom: 5 },
@@ -371,3 +371,4 @@ const styles = StyleSheet.create({
   modalItem: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.borderLight },
   modalItemText: { fontSize: 15, fontWeight: '600', color: colors.navy },
 });
+

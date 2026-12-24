@@ -9,3 +9,4 @@ export const typography = {
   caption: { fontSize: 11.5, fontWeight: '500', lineHeight: 15 },
   button: { fontSize: 16, fontWeight: '800', letterSpacing: 0.2 },
 };
+

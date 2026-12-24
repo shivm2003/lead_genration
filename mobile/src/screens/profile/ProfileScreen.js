@@ -2,15 +2,19 @@ import React, { useState } from 'react';
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   Switch,
   Image,
   StyleSheet,
   Alert,
+  Modal,
 } from 'react-native';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import GradientButton from '../../components/GradientButton';
+import { ProfileHeroDecor } from '../../components/BrandMarks';
 import { useAuth } from '../../services/authContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
@@ -18,6 +22,30 @@ import { radii, shadows } from '../../theme/spacing';
 export default function ProfileScreen({ navigation }) {
   const { user, updateUser, logout } = useAuth();
   const [notifEnabled, setNotifEnabled] = useState(user?.notificationsEnabled !== false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState(user?.fullName || '');
+  const [editEmail, setEditEmail] = useState(user?.email || '');
+  const [editPhone, setEditPhone] = useState(user?.phone || '');
+
+  const openEditModal = () => {
+    setEditName(user?.fullName || '');
+    setEditEmail(user?.email || '');
+    setEditPhone(user?.phone || '');
+    setEditOpen(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!editName.trim()) {
+      Alert.alert('Name Required', 'Please enter your full name.');
+      return;
+    }
+    await updateUser({
+      fullName: editName.trim(),
+      email: editEmail.trim(),
+      phone: editPhone.trim(),
+    });
+    setEditOpen(false);
+  };
 
   const handleToggleNotif = (val) => {
     setNotifEnabled(val);
@@ -99,16 +127,18 @@ export default function ProfileScreen({ navigation }) {
           <Text style={styles.titleTeal}>Settings</Text>
           <Text style={styles.subtitle}>Manage your account, view your details and preferences</Text>
         </View>
-        <View style={styles.heroAvatarWrap}>
-          <Image
-            source={require('../../../assets/illustrations/profile-avatar.png')}
-            style={styles.heroAvatar}
-            resizeMode="cover"
-          />
-          <View style={styles.editBadge}>
-            <Ionicons name="pencil" size={14} color={colors.white} />
+        <ProfileHeroDecor>
+          <View style={styles.heroAvatarWrap}>
+            <Image
+              source={require('../../../assets/illustrations/profile-avatar.png')}
+              style={styles.heroAvatar}
+              resizeMode="cover"
+            />
+            <TouchableOpacity style={styles.editBadge} onPress={openEditModal} activeOpacity={0.8}>
+              <Ionicons name="pencil" size={14} color={colors.white} />
+            </TouchableOpacity>
           </View>
-        </View>
+        </ProfileHeroDecor>
       </View>
 
       {/* Your Profile Card */}
@@ -137,10 +167,7 @@ export default function ProfileScreen({ navigation }) {
               <Ionicons name="checkmark-circle" size={14} color={colors.greenWhatsApp} />
               <Text style={styles.verifiedText}>Profile Verified</Text>
             </View>
-            <TouchableOpacity
-              style={styles.editBtn}
-              onPress={() => Alert.alert('Edit Profile', 'Profile editing is synced with your account.')}
-            >
+            <TouchableOpacity style={styles.editBtn} onPress={openEditModal}>
               <Text style={styles.editBtnText}>Edit Profile</Text>
               <Ionicons name="chevron-forward" size={13} color={colors.navy} />
             </TouchableOpacity>
@@ -207,6 +234,27 @@ export default function ProfileScreen({ navigation }) {
           <Text style={styles.trustText}>Trusted by millions</Text>
         </View>
       </View>
+
+      {/* Edit Profile Modal */}
+      <Modal visible={editOpen} transparent animationType="fade" onRequestClose={() => setEditOpen(false)}>
+        <TouchableOpacity style={styles.modalBg} activeOpacity={1} onPress={() => setEditOpen(false)}>
+          <TouchableOpacity style={styles.modalCard} activeOpacity={1} onPress={() => {}}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <TouchableOpacity onPress={() => setEditOpen(false)}>
+                <Ionicons name="close" size={22} color={colors.navy} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalLabel}>Full Name</Text>
+            <TextInput style={styles.modalInput} value={editName} onChangeText={setEditName} placeholder="Full Name" />
+            <Text style={styles.modalLabel}>Email Address</Text>
+            <TextInput style={styles.modalInput} value={editEmail} onChangeText={setEditEmail} placeholder="Email" keyboardType="email-address" autoCapitalize="none" />
+            <Text style={styles.modalLabel}>Mobile Number</Text>
+            <TextInput style={styles.modalInput} value={editPhone} onChangeText={setEditPhone} placeholder="+91 ..." keyboardType="phone-pad" />
+            <GradientButton title="Save Changes" onPress={handleSaveProfile} height={46} style={{ marginTop: 10 }} />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </ScreenShell>
   );
 }
@@ -216,11 +264,11 @@ const styles = StyleSheet.create({
   titleNavy: { fontSize: 27, fontWeight: '800', color: colors.navy, lineHeight: 30 },
   titleTeal: { fontSize: 28, fontWeight: '800', color: colors.tealPrimary, lineHeight: 32 },
   subtitle: { fontSize: 12.5, color: colors.textSecondary, marginTop: 4, lineHeight: 17 },
-  heroAvatarWrap: { position: 'relative', marginLeft: 8 },
+  heroAvatarWrap: { position: 'relative' },
   heroAvatar: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: 88,
+    height: 88,
+    borderRadius: 44,
     borderWidth: 3.5,
     borderColor: colors.bluePrimary,
   },
@@ -331,4 +379,18 @@ const styles = StyleSheet.create({
   trustHalf: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   trustText: { fontSize: 11, fontWeight: '700', color: colors.navy },
   trustDiv: { width: 1, height: 18, backgroundColor: colors.divider },
+  modalBg: { flex: 1, backgroundColor: 'rgba(11,34,83,0.45)', justifyContent: 'center', padding: 22 },
+  modalCard: { backgroundColor: colors.white, borderRadius: radii.xl, padding: 18, ...shadows.card },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: colors.navy },
+  modalLabel: { fontSize: 12, fontWeight: '700', color: colors.navy, marginBottom: 4, marginTop: 8 },
+  modalInput: {
+    borderWidth: 1.2,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    height: 44,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: colors.navy,
+  },
 });
+

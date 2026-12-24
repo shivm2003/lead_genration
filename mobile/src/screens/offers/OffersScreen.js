@@ -8,9 +8,10 @@ import {
   StyleSheet,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import { BankLogoMark } from '../../components/BrandMarks';
 import InfoBanner from '../../components/InfoBanner';
 import { OFFER_CATEGORIES, PARTNER_OFFERS } from '../../data/staticData';
 import { colors, gradients } from '../../theme/colors';
@@ -84,11 +85,9 @@ export default function OffersScreen({ navigation }) {
       <View style={{ gap: 10, marginTop: 10 }}>
         {filteredOffers.map((offer) => (
           <View key={offer.id} style={styles.offerCard}>
-            {/* Left Bank Brand Badge */}
+            {/* Left Authentic Bank SVG Logo */}
             <View style={styles.bankBox}>
-              <View style={[styles.bankLogoMark, { backgroundColor: offer.accentColor }]} />
-              <Text style={[styles.bankName, { color: offer.brandColor }]}>{offer.bank}</Text>
-              <Text style={styles.bankSub} numberOfLines={2}>{offer.bankSub}</Text>
+              <BankLogoMark id={offer.id} />
             </View>
 
             <View style={styles.cardDiv} />
@@ -108,16 +107,21 @@ export default function OffersScreen({ navigation }) {
               <View style={styles.cardBottomRow}>
                 <View style={styles.metricsRow}>
                   <View style={styles.metric}>
+                    <View style={styles.metricIconCircle}>
+                      <Text style={styles.metricIconPct}>%</Text>
+                    </View>
                     <Text style={styles.metricValue}>{offer.rate}</Text>
                     <Text style={styles.metricLabel}>(Indicative)</Text>
                   </View>
                   <View style={styles.metricDiv} />
                   <View style={styles.metric}>
+                    <MaterialCommunityIcons name="sack" size={16} color={colors.blueDeep} style={{ marginBottom: 2 }} />
                     <Text style={styles.metricValue}>{offer.amount}</Text>
                     <Text style={styles.metricLabel}>(Loan Amt)</Text>
                   </View>
                   <View style={styles.metricDiv} />
                   <View style={styles.metric}>
+                    <Ionicons name="calendar" size={15} color={colors.blueDeep} style={{ marginBottom: 2 }} />
                     <Text style={styles.metricLabel}>{offer.tenure}</Text>
                   </View>
                 </View>
@@ -230,10 +234,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...shadows.soft,
   },
-  bankBox: { width: 66, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
-  bankLogoMark: { width: 22, height: 22, borderRadius: 5, marginBottom: 4 },
-  bankName: { fontSize: 11, fontWeight: '900', textAlign: 'center' },
-  bankSub: { fontSize: 7.5, color: colors.textMuted, textAlign: 'center', marginTop: 1 },
+  bankBox: { width: 70, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
+  metricIconCircle: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.blueDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  metricIconPct: { color: colors.white, fontSize: 9.5, fontWeight: '900' },
   cardDiv: { width: 1, alignSelf: 'stretch', backgroundColor: colors.borderLight, marginHorizontal: 8 },
   cardTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   offerTitle: { fontSize: 13.5, fontWeight: '800', color: colors.navy },
@@ -303,3 +314,4 @@ const styles = StyleSheet.create({
   },
   helpBtnText: { fontSize: 11.5, fontWeight: '700', color: colors.navy },
 });
+

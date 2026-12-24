@@ -102,3 +102,4 @@ export function calculateEligibility(monthlyIncome, existingEmis, annualRatePerc
     compactLabel: formatINRCompact(roundedAmount),
   };
 }
+

@@ -225,3 +225,4 @@ const styles = StyleSheet.create({
   faqA: { fontSize: 12.5, color: colors.textSecondary, marginTop: 7, lineHeight: 18 },
   raiseWrap: { alignItems: 'center', marginTop: 14 },
 });
+

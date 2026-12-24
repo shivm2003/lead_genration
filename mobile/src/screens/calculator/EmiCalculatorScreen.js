@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   Image,
   StyleSheet,
+  Animated,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,6 +22,14 @@ export default function EmiCalculatorScreen({ navigation }) {
   const [rate, setRate] = useState(8.5);
   const [tenure, setTenure] = useState(20);
   const [showAllRows, setShowAllRows] = useState(false);
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  const triggerSummaryPulse = () => {
+    Animated.sequence([
+      Animated.timing(pulseAnim, { toValue: 1.03, duration: 130, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 1, duration: 160, useNativeDriver: true }),
+    ]).start();
+  };
 
   const result = useMemo(() => calculateEmi(amount, rate, tenure), [amount, rate, tenure]);
   const visibleRows = showAllRows ? result.schedule : result.schedule.slice(0, 3);
@@ -141,6 +150,7 @@ export default function EmiCalculatorScreen({ navigation }) {
       </View>
 
       {/* Summary Strip */}
+      <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
       <LinearGradient
         colors={gradients.summaryStrip}
         start={{ x: 0, y: 0 }}
@@ -164,6 +174,7 @@ export default function EmiCalculatorScreen({ navigation }) {
           <Text style={styles.summaryValue}>{formatINR(result.totalPayment)}</Text>
         </View>
       </LinearGradient>
+      </Animated.View>
 
       {/* Repayment Schedule Table */}
       <View style={styles.card}>
@@ -210,7 +221,7 @@ export default function EmiCalculatorScreen({ navigation }) {
       {/* Calculate EMI CTA */}
       <GradientButton
         title="Calculate EMI"
-        onPress={() => navigation.navigate('EligibilityCalculator')}
+        onPress={triggerSummaryPulse}
         leftIcon={<Ionicons name="calculator" size={20} color={colors.white} />}
         style={{ marginTop: 14 }}
       />
@@ -445,3 +456,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.divider,
   },
 });
+

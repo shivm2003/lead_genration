@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import InfoBanner from '../../components/InfoBanner';
-import { MOCK_APPLICATIONS, MOCK_REFERRALS } from '../../data/staticData';
+import { useApplications } from '../../services/applicationsContext';
 import { colors, gradients } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
@@ -20,6 +20,8 @@ function getAppStatusStyle(statusKey) {
 }
 
 export default function MyApplicationsScreen({ navigation }) {
+  const { applications, referrals } = useApplications();
+
   return (
     <ScreenShell hasTabBar>
       <BrandHeader
@@ -45,19 +47,24 @@ export default function MyApplicationsScreen({ navigation }) {
 
       {/* Blue-Header My Applications Card */}
       <View style={styles.sectionCard}>
-        <LinearGradient colors={gradients.blueHeader} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cardHeader}>
-          <Ionicons name="document-text" size={28} color={colors.white} />
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={styles.cardHeaderTitle}>My Applications</Text>
-            <Text style={styles.cardHeaderSub}>
-              Track the status of your loan applications forwarded to our partner banks &amp; NBFCs.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={22} color={colors.white} />
-        </LinearGradient>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('ApplyLoan')}
+        >
+          <LinearGradient colors={gradients.blueHeader} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cardHeader}>
+            <Ionicons name="document-text" size={28} color={colors.white} />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={styles.cardHeaderTitle}>My Applications</Text>
+              <Text style={styles.cardHeaderSub}>
+                Track the status of your loan applications forwarded to our partner banks &amp; NBFCs.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={colors.white} />
+          </LinearGradient>
+        </TouchableOpacity>
 
         <View style={styles.listBody}>
-          {MOCK_APPLICATIONS.map((app, idx) => {
+          {applications.map((app, idx) => {
             const st = getAppStatusStyle(app.statusKey);
             return (
               <TouchableOpacity
@@ -99,19 +106,22 @@ export default function MyApplicationsScreen({ navigation }) {
 
       {/* Green-Header Referral Leads Card */}
       <View style={[styles.sectionCard, { marginTop: 14 }]}>
-        <LinearGradient colors={gradients.tealHeader} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cardHeader}>
-          <Ionicons name="people" size={28} color={colors.white} />
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={styles.cardHeaderTitle}>Referral Leads</Text>
-            <Text style={styles.cardHeaderSub}>Track your referred leads and their status.</Text>
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('ReferEarn', { initialTab: 'loan' })}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('ReferEarn', { initialTab: 'loan' })}
+        >
+          <LinearGradient colors={gradients.tealHeader} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cardHeader}>
+            <Ionicons name="people" size={28} color={colors.white} />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={styles.cardHeaderTitle}>Referral Leads</Text>
+              <Text style={styles.cardHeaderSub}>Track your referred leads and their status.</Text>
+            </View>
             <Ionicons name="chevron-forward" size={22} color={colors.white} />
-          </TouchableOpacity>
-        </LinearGradient>
+          </LinearGradient>
+        </TouchableOpacity>
 
         <View style={styles.listBody}>
-          {MOCK_REFERRALS.map((ref, idx) => {
+          {referrals.map((ref, idx) => {
             const isConverted = ref.status === 'Converted';
             return (
               <TouchableOpacity
@@ -194,27 +204,29 @@ const styles = StyleSheet.create({
   },
   rowBorder: { borderTopWidth: 1, borderTopColor: colors.borderLight },
   iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: colors.blueTint,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  rowTitle: { fontSize: 14, fontWeight: '800', color: colors.navy },
-  rowSub: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
+  rowTitle: { fontSize: 13.2, fontWeight: '800', color: colors.navy },
+  rowSub: { fontSize: 10.2, color: colors.textSecondary, marginTop: 2 },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
     borderRadius: radii.pill,
+    flexShrink: 0,
   },
-  statusText: { fontSize: 10.5, fontWeight: '700' },
-  dateCol: { borderLeftWidth: 1, borderLeftColor: colors.borderLight, paddingLeft: 7, alignItems: 'flex-end' },
-  dateText: { fontSize: 10, fontWeight: '600', color: colors.navy },
-  timeText: { fontSize: 9.5, color: colors.textSecondary, marginTop: 1 },
+  statusText: { fontSize: 9.8, fontWeight: '700' },
+  dateCol: { borderLeftWidth: 1, borderLeftColor: colors.borderLight, paddingLeft: 6, alignItems: 'flex-end', flexShrink: 0 },
+  dateText: { fontSize: 9.5, fontWeight: '600', color: colors.navy },
+  timeText: { fontSize: 9, color: colors.textSecondary, marginTop: 1 },
   payoutText: {
     fontSize: 9.5,
     fontWeight: '700',
@@ -224,3 +236,4 @@ const styles = StyleSheet.create({
     lineHeight: 12,
   },
 });
+

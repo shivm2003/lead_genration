@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import PhoneInput from '../../components/PhoneInput';
@@ -42,16 +43,21 @@ export default function ForgotPasswordScreen({ navigation }) {
             Don’t worry! We’ll help you reset your password.
           </Text>
         </View>
-        <Image
-          source={require('../../../assets/illustrations/forgot-art.png')}
-          style={styles.heroImg}
-          resizeMode="contain"
-        />
+        <View style={{ position: 'relative' }}>
+          <Svg width={28} height={28} viewBox="0 0 28 28" style={{ position: 'absolute', left: -8, top: -6 }}>
+            <Path d="M4,18 L12,12 M8,24 L15,20 M10,8 L14,2" stroke="#FBBF24" strokeWidth="3.2" strokeLinecap="round" />
+          </Svg>
+          <Image
+            source={require('../../../assets/illustrations/forgot-art.png')}
+            style={styles.heroImg}
+            resizeMode="contain"
+          />
+        </View>
       </View>
 
       <View style={styles.card}>
         <View style={styles.labelRow}>
-          <Ionicons name="phone-portrait-outline" size={18} color={colors.bluePrimary} />
+          <Ionicons name="phone-portrait" size={18} color={colors.bluePrimary} />
           <Text style={styles.label}>
             Mobile Number <Text style={styles.req}>*</Text>
           </Text>
@@ -175,3 +181,4 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 });
+

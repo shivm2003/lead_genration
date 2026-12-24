@@ -1,21 +1,61 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path, Defs, LinearGradient as SvgGrad, Stop } from 'react-native-svg';
 import { colors } from '../theme/colors';
 import { shadows } from '../theme/spacing';
 
-export function BrandLogoRow({ compact = false, centered = false }) {
+function CurvedSwoosh({ width = 136, height = 9 }) {
   return (
-    <View style={[styles.logoWrap, centered && styles.logoCentered]}>
+    <Svg width={width} height={height} viewBox="0 0 140 10" style={{ marginTop: 2 }}>
+      <Defs>
+        <SvgGrad id="lsArc" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor="#00C9A7" />
+          <Stop offset="0.55" stopColor="#008AD8" />
+          <Stop offset="1" stopColor="#0057D9" stopOpacity="0.15" />
+        </SvgGrad>
+      </Defs>
+      <Path d="M2,7 Q58,0 138,4" stroke="url(#lsArc)" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+    </Svg>
+  );
+}
+
+/**
+ * stacked: Login screen exact layout (icon mark ABOVE "Loan Solutions" + italic tagline + curved teal swoosh)
+ * inline: Inner screens & Home exact layout (icon mark LEFT of "Loan Solutions" + tagline + curved swoosh)
+ */
+export function BrandLogoRow({ stacked = false, compact = false, centered = false }) {
+  if (stacked) {
+    return (
+      <View style={styles.stackedWrap}>
+        <Image
+          source={require('../../assets/logo-mark.png')}
+          style={styles.stackedMark}
+          resizeMode="contain"
+        />
+        <Text style={styles.stackedTitle}>Loan Solutions</Text>
+        <Text style={styles.stackedTagline}>Your Dream • Our Support</Text>
+        <CurvedSwoosh width={142} height={10} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.inlineRow, centered && { justifyContent: 'center' }]}>
       <Image
-        source={require('../../assets/logo.png')}
-        style={[styles.logoImg, compact && styles.logoImgCompact]}
+        source={require('../../assets/logo-mark.png')}
+        style={[styles.inlineMark, compact && styles.inlineMarkCompact]}
         resizeMode="contain"
       />
-      <Text style={[styles.tagline, compact && styles.taglineCompact]}>
-        Your Dream • Our Support
-      </Text>
-      <View style={styles.taglineBar} />
+      <View style={styles.inlineTextCol}>
+        <Text style={[styles.inlineTitle, compact && styles.inlineTitleCompact]}>
+          Loan Solutions
+        </Text>
+        <Text style={[styles.inlineTagline, compact && styles.inlineTaglineCompact]}>
+          Your Dream • Our Support
+        </Text>
+        <CurvedSwoosh width={compact ? 112 : 124} height={7} />
+      </View>
     </View>
   );
 }
@@ -62,17 +102,9 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 6,
   },
-  sideSlot: {
-    width: 44,
-    alignItems: 'flex-start',
-  },
-  rightAlign: {
-    alignItems: 'flex-end',
-  },
-  centerSlot: {
-    flex: 1,
-    alignItems: 'center',
-  },
+  sideSlot: { width: 42, alignItems: 'flex-start' },
+  rightAlign: { alignItems: 'flex-end' },
+  centerSlot: { flex: 1, alignItems: 'center' },
   circleBtn: {
     width: 38,
     height: 38,
@@ -84,35 +116,61 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
     ...shadows.soft,
   },
-  logoWrap: {
-    alignItems: 'flex-start',
-  },
-  logoCentered: {
+  stackedWrap: {
     alignItems: 'center',
   },
-  logoImg: {
-    width: 190,
-    height: 44,
+  stackedMark: {
+    width: 96,
+    height: 76,
+    marginBottom: 2,
   },
-  logoImgCompact: {
-    width: 168,
-    height: 34,
+  stackedTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: colors.navy,
+    letterSpacing: -0.4,
   },
-  tagline: {
-    fontSize: 11,
+  stackedTagline: {
+    fontSize: 10.5,
     fontStyle: 'italic',
     fontWeight: '600',
     color: colors.navy,
     marginTop: 1,
   },
-  taglineCompact: {
-    fontSize: 9.5,
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  taglineBar: {
-    width: 82,
-    height: 2.5,
-    borderRadius: 2,
-    backgroundColor: colors.tealBright,
-    marginTop: 2,
+  inlineMark: {
+    width: 56,
+    height: 44,
+  },
+  inlineMarkCompact: {
+    width: 48,
+    height: 38,
+  },
+  inlineTextCol: {
+    alignItems: 'flex-start',
+  },
+  inlineTitle: {
+    fontSize: 19,
+    fontWeight: '900',
+    color: colors.navy,
+    letterSpacing: -0.3,
+    lineHeight: 21,
+  },
+  inlineTitleCompact: {
+    fontSize: 17.5,
+    lineHeight: 19,
+  },
+  inlineTagline: {
+    fontSize: 9.8,
+    fontStyle: 'italic',
+    fontWeight: '600',
+    color: colors.navy,
+  },
+  inlineTaglineCompact: {
+    fontSize: 9.2,
   },
 });

@@ -7,9 +7,16 @@ import {
   StyleSheet,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import { BrandLogoRow } from '../../components/BrandHeader';
+import {
+  QuickEmiIcon,
+  QuickEligibilityIcon,
+  QuickApplyIcon,
+  QuickSupportIcon,
+  ClipboardCheckBadge,
+} from '../../components/BrandMarks';
 import TrustStrip from '../../components/TrustStrip';
 import { HOME_CATEGORIES } from '../../data/staticData';
 import { colors, gradients } from '../../theme/colors';
@@ -20,31 +27,25 @@ export default function HomeScreen({ navigation }) {
     {
       key: 'emi',
       label: 'EMI\nCalculator',
-      icon: 'calculator',
-      color: '#0057D9',
-      accent: '#F59E0B',
+      icon: <QuickEmiIcon size={36} />,
       onPress: () => navigation.navigate('CalculatorTab'),
     },
     {
       key: 'elig',
       label: 'Eligibility\nCalculator',
-      icon: 'speedometer',
-      color: '#00A896',
+      icon: <QuickEligibilityIcon size={36} />,
       onPress: () => navigation.navigate('EligibilityCalculator'),
     },
     {
       key: 'apply',
       label: 'Apply\nfor Loan',
-      icon: 'file-document-plus',
-      lib: 'MCI',
-      color: '#0057D9',
+      icon: <QuickApplyIcon size={36} />,
       onPress: () => navigation.navigate('ApplyLoan'),
     },
     {
       key: 'support',
       label: 'Get Help &\nSupport',
-      icon: 'headset',
-      color: '#0057D9',
+      icon: <QuickSupportIcon size={36} />,
       onPress: () => navigation.navigate('HelpSupport'),
     },
   ];
@@ -73,35 +74,43 @@ export default function HomeScreen({ navigation }) {
         </View>
       </View>
 
-      {/* Hero Banner */}
+      {/* Hero Banner with seamless left-to-right fade over scenic couple image */}
       <LinearGradient
         colors={gradients.bannerHero}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.heroCard}
       >
-        <View style={styles.heroTextCol}>
-          <Text style={styles.heroTitle}>Turn Your Dreams</Text>
-          <Text style={styles.heroTitle}>
-            into <Text style={styles.heroTeal}>Reality</Text>
-          </Text>
-          <Text style={styles.heroSub}>
-            Get the right loan for your needs, with easy EMI options.
-          </Text>
-          <TouchableOpacity
-            style={styles.exploreBtn}
-            activeOpacity={0.85}
-            onPress={() => navigation.navigate('OffersTab')}
-          >
-            <Text style={styles.exploreBtnText}>Explore Loans</Text>
-            <Ionicons name="arrow-forward" size={16} color={colors.white} />
-          </TouchableOpacity>
-        </View>
         <Image
           source={require('../../../assets/illustrations/home-hero-couple.png')}
-          style={styles.heroImg}
+          style={styles.heroBgImg}
           resizeMode="cover"
         />
+        <LinearGradient
+          colors={['rgba(232,244,255,0.96)', 'rgba(232,244,255,0.88)', 'rgba(232,244,255,0.08)']}
+          locations={[0, 0.42, 0.72]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={styles.heroOverlay}
+        >
+          <View style={styles.heroTextCol}>
+            <Text style={styles.heroTitle}>Turn Your Dreams</Text>
+            <Text style={styles.heroTitle}>
+              into <Text style={styles.heroTeal}>Reality</Text>
+            </Text>
+            <Text style={styles.heroSub}>
+              Get the right loan for your needs, with easy EMI options.
+            </Text>
+            <TouchableOpacity
+              style={styles.exploreBtn}
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('OffersTab')}
+            >
+              <Text style={styles.exploreBtnText}>Explore Loans</Text>
+              <Ionicons name="arrow-forward" size={16} color={colors.white} />
+            </TouchableOpacity>
+          </View>
+        </LinearGradient>
       </LinearGradient>
 
       {/* Quick Actions */}
@@ -124,13 +133,7 @@ export default function HomeScreen({ navigation }) {
             activeOpacity={0.8}
             onPress={act.onPress}
           >
-            <View style={styles.actionIconWrap}>
-              {act.lib === 'MCI' ? (
-                <MaterialCommunityIcons name={act.icon} size={30} color={act.color} />
-              ) : (
-                <Ionicons name={act.icon} size={30} color={act.color} />
-              )}
-            </View>
+            <View style={styles.actionIconWrap}>{act.icon}</View>
             <Text style={styles.actionLabel}>{act.label}</Text>
           </TouchableOpacity>
         ))}
@@ -189,23 +192,21 @@ export default function HomeScreen({ navigation }) {
       </View>
 
       {/* Your Applications Card */}
-      <View style={styles.appsCard}>
-        <View style={styles.appsIconBox}>
-          <MaterialCommunityIcons name="clipboard-check" size={28} color={colors.bluePrimary} />
-        </View>
+      <TouchableOpacity
+        style={styles.appsCard}
+        activeOpacity={0.85}
+        onPress={() => navigation.navigate('ApplicationsTab')}
+      >
+        <ClipboardCheckBadge size={42} />
         <View style={{ flex: 1 }}>
           <Text style={styles.appsTitle}>Your Applications</Text>
           <Text style={styles.appsSub}>Track your loan application status</Text>
         </View>
-        <TouchableOpacity
-          style={styles.viewStatusBtn}
-          activeOpacity={0.82}
-          onPress={() => navigation.navigate('ApplicationsTab')}
-        >
+        <View style={styles.viewStatusBtn}>
           <Text style={styles.viewStatusText}>View Status</Text>
           <Ionicons name="arrow-forward" size={14} color={colors.bluePrimary} />
-        </TouchableOpacity>
-      </View>
+        </View>
+      </TouchableOpacity>
 
       {/* Trust Strip */}
       <TrustStrip bg={colors.blueTint} style={{ marginTop: 12 }} />
@@ -221,23 +222,17 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 12,
   },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   iconCircle: {
     width: 40,
     height: 40,
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: 'rgba(255,255,255,0.88)',
     position: 'relative',
   },
-  avatarCircle: {
-    backgroundColor: '#D6E8FF',
-  },
+  avatarCircle: { backgroundColor: '#D6E8FF' },
   redDot: {
     position: 'absolute',
     top: 8,
@@ -250,37 +245,32 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
   },
   heroCard: {
-    flexDirection: 'row',
     borderRadius: radii.xl,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.borderLight,
-    minHeight: 168,
+    minHeight: 172,
+    position: 'relative',
     ...shadows.card,
   },
-  heroTextCol: {
-    flex: 1.15,
+  heroBgImg: {
+    position: 'absolute',
+    right: -18,
+    top: 0,
+    bottom: 0,
+    width: '74%',
+    height: '100%',
+  },
+  heroOverlay: {
+    flex: 1,
     padding: 16,
     justifyContent: 'center',
-    zIndex: 2,
+    minHeight: 172,
   },
-  heroTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.navy,
-    lineHeight: 24,
-  },
-  heroTeal: {
-    color: colors.tealPrimary,
-    fontStyle: 'italic',
-  },
-  heroSub: {
-    fontSize: 12.2,
-    fontWeight: '500',
-    color: colors.textSecondary,
-    marginTop: 7,
-    lineHeight: 17,
-  },
+  heroTextCol: { width: '58%' },
+  heroTitle: { fontSize: 20.5, fontWeight: '800', color: colors.navy, lineHeight: 24 },
+  heroTeal: { color: colors.tealPrimary, fontStyle: 'italic' },
+  heroSub: { fontSize: 12.2, fontWeight: '500', color: colors.textSecondary, marginTop: 7, lineHeight: 17 },
   exploreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -291,43 +281,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radii.pill,
     marginTop: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    ...shadows.soft,
   },
-  exploreBtnText: {
-    color: colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  heroImg: {
-    flex: 0.95,
-    height: '100%',
-    minHeight: 168,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 18,
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.navy,
-  },
-  viewAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  viewAllText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.bluePrimary,
-  },
-  grid4: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  exploreBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginBottom: 10 },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: colors.navy },
+  viewAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  viewAllText: { fontSize: 13, fontWeight: '700', color: colors.bluePrimary },
+  grid4: { flexDirection: 'row', gap: 8 },
   actionTile: {
     flex: 1,
     backgroundColor: colors.white,
@@ -339,19 +302,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...shadows.soft,
   },
-  actionIconWrap: {
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 6,
-  },
-  actionLabel: {
-    fontSize: 11.2,
-    fontWeight: '700',
-    color: colors.navy,
-    textAlign: 'center',
-    lineHeight: 14,
-  },
+  actionIconWrap: { height: 38, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  actionLabel: { fontSize: 11, fontWeight: '700', color: colors.navy, textAlign: 'center', lineHeight: 14 },
   calcBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -362,17 +314,8 @@ const styles = StyleSheet.create({
     borderColor: '#C5E9EE',
     ...shadows.soft,
   },
-  calcTitle: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: colors.navy,
-  },
-  calcSub: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 3,
-    lineHeight: 18,
-  },
+  calcTitle: { fontSize: 19, fontWeight: '800', color: colors.navy },
+  calcSub: { fontSize: 13, color: colors.textSecondary, marginTop: 3, lineHeight: 18 },
   calcBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -380,21 +323,14 @@ const styles = StyleSheet.create({
     gap: 6,
     borderWidth: 1.5,
     borderColor: colors.bluePrimary,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: 'rgba(255,255,255,0.78)',
     paddingHorizontal: 18,
     paddingVertical: 8,
     borderRadius: radii.pill,
     marginTop: 12,
   },
-  calcBtnText: {
-    color: colors.bluePrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  calcImg: {
-    width: 112,
-    height: 98,
-  },
+  calcBtnText: { color: colors.bluePrimary, fontSize: 13, fontWeight: '700' },
+  calcImg: { width: 118, height: 102 },
   catTile: {
     flex: 1,
     borderRadius: radii.lg,
@@ -406,13 +342,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(11,34,83,0.05)',
   },
-  catLabel: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: colors.navy,
-    textAlign: 'center',
-    lineHeight: 14.5,
-  },
+  catLabel: { fontSize: 11.2, fontWeight: '700', color: colors.navy, textAlign: 'center', lineHeight: 14 },
   appsCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -425,24 +355,8 @@ const styles = StyleSheet.create({
     gap: 10,
     ...shadows.soft,
   },
-  appsIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: colors.blueTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  appsTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: colors.navy,
-  },
-  appsSub: {
-    fontSize: 11.5,
-    color: colors.textSecondary,
-    marginTop: 1,
-  },
+  appsTitle: { fontSize: 14.5, fontWeight: '800', color: colors.navy },
+  appsSub: { fontSize: 11.5, color: colors.textSecondary, marginTop: 1 },
   viewStatusBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -454,9 +368,5 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     backgroundColor: colors.white,
   },
-  viewStatusText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.bluePrimary,
-  },
+  viewStatusText: { fontSize: 12, fontWeight: '700', color: colors.bluePrimary },
 });

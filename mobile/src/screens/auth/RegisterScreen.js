@@ -105,7 +105,7 @@ export default function RegisterScreen({ navigation }) {
 
         <View style={styles.field}>
           <View style={styles.labelRow}>
-            <Ionicons name="phone-portrait-outline" size={16} color={colors.bluePrimary} />
+            <Ionicons name="phone-portrait" size={16} color={colors.bluePrimary} />
             <Text style={styles.label}>
               Mobile Number <Text style={styles.req}>*</Text>
             </Text>
@@ -374,3 +374,4 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 });
+

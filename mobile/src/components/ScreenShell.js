@@ -8,36 +8,39 @@ import {
   StatusBar,
   Dimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Defs, LinearGradient as SvgGrad, Stop, Circle } from 'react-native-svg';
 import { colors } from '../theme/colors';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
 export function BottomWave() {
+  const insets = useSafeAreaInsets();
+  const extra = Math.max(insets.bottom, 0);
+
   return (
-    <View style={styles.waveWrap} pointerEvents="none">
-      <Svg width={SCREEN_W} height={58} viewBox="0 0 390 58" preserveAspectRatio="none">
+    <View style={[styles.waveWrap, { height: 54 + extra }]} pointerEvents="none">
+      <Svg width={SCREEN_W} height={54 + extra} viewBox="0 0 390 58" preserveAspectRatio="none">
         <Defs>
           <SvgGrad id="waveTeal" x1="0" y1="0" x2="1" y2="0">
             <Stop offset="0" stopColor="#00E0A4" />
-            <Stop offset="0.55" stopColor="#00A8C6" />
-            <Stop offset="1" stopColor="#0066E0" />
+            <Stop offset="0.52" stopColor="#00A9C7" />
+            <Stop offset="1" stopColor="#0068E3" />
           </SvgGrad>
           <SvgGrad id="waveBlue" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor="#007CE8" />
-            <Stop offset="0.5" stopColor="#0052CC" />
-            <Stop offset="1" stopColor="#00B8A9" />
+            <Stop offset="0" stopColor="#0082EC" />
+            <Stop offset="0.52" stopColor="#0052CC" />
+            <Stop offset="1" stopColor="#00B9AA" />
           </SvgGrad>
         </Defs>
         <Path
-          d="M0,18 C90,2 150,40 260,26 C320,18 355,8 390,14 L390,58 L0,58 Z"
+          d="M0,18 C92,2 154,42 262,25 C320,16 355,6 390,14 L390,58 L0,58 Z"
           fill="url(#waveTeal)"
         />
         <Path
-          d="M0,36 C110,16 200,52 390,20 L390,58 L0,58 Z"
+          d="M0,36 C115,16 205,52 390,20 L390,58 L0,58 Z"
           fill="url(#waveBlue)"
-          opacity="0.92"
+          opacity="0.94"
         />
       </Svg>
     </View>
@@ -47,16 +50,19 @@ export function BottomWave() {
 export function TopSkyBackdrop() {
   return (
     <View style={styles.topBg} pointerEvents="none">
-      <Svg width={SCREEN_W} height={240} viewBox="0 0 390 240" preserveAspectRatio="none">
+      <Svg width={SCREEN_W} height={260} viewBox="0 0 390 260" preserveAspectRatio="none">
         <Defs>
-          <SvgGrad id="skySoft" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#F5FAFF" />
-            <Stop offset="1" stopColor="#E6F3FF" />
+          <SvgGrad id="skyGrad" x1="0" y1="0" x2="0.8" y2="1">
+            <Stop offset="0" stopColor="#F8FBFF" />
+            <Stop offset="0.55" stopColor="#EDF5FF" />
+            <Stop offset="1" stopColor="#E1F0FF" stopOpacity="0.4" />
           </SvgGrad>
         </Defs>
-        <Path d="M0,0 L390,0 L390,175 Q275,245 140,185 Q45,142 0,195 Z" fill="url(#skySoft)" />
-        <Circle cx="345" cy="40" r="105" fill="#DCEEFF" opacity="0.55" />
-        <Circle cx="40" cy="18" r="78" fill="#E1F7F4" opacity="0.55" />
+        <Path d="M0,0 L390,0 L390,175 Q275,248 145,190 Q45,148 0,200 Z" fill="url(#skyGrad)" />
+        <Circle cx="360" cy="36" r="122" fill="#D5EAFF" opacity="0.45" />
+        <Circle cx="30" cy="14" r="88" fill="#DCF6F3" opacity="0.5" />
+        {/* Delicate swoosh ribbon matching mockup tops */}
+        <Path d="M180,8 Q285,35 390,95" stroke="#CCE5FF" strokeWidth="18" fill="none" opacity="0.35" />
       </Svg>
     </View>
   );
@@ -70,8 +76,11 @@ export default function ScreenShell({
   contentStyle,
   style,
 }) {
+  const insets = useSafeAreaInsets();
+  const bottomPad = showWave && !hasTabBar ? 74 + insets.bottom : 24;
+
   return (
-    <SafeAreaView style={[styles.safe, style]} edges={hasTabBar ? ['top'] : ['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, style]} edges={hasTabBar ? ['top'] : ['top']}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.skyBg} />
       <TopSkyBackdrop />
       <KeyboardAvoidingView
@@ -83,7 +92,7 @@ export default function ScreenShell({
             style={styles.flex}
             contentContainerStyle={[
               styles.scrollContent,
-              showWave && !hasTabBar ? { paddingBottom: 72 } : { paddingBottom: 24 },
+              { paddingBottom: bottomPad },
               contentStyle,
             ]}
             keyboardShouldPersistTaps="handled"
@@ -116,7 +125,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
   },
   waveWrap: {
     position: 'absolute',

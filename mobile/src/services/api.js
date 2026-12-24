@@ -38,3 +38,4 @@ export const api = {
   sendAppInvite: (token, payload) =>
     request('/api/mobile/app-invite', { method: 'POST', token, body: payload }),
 };
+

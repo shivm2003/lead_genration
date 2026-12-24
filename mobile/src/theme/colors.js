@@ -68,3 +68,4 @@ export const gradients = {
   bannerHero: ['#E8F4FF', '#DDF7F1'],
   whatsapp: ['#18C973', '#0CA55C'],
 };
+

@@ -10,8 +10,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import ScreenShell from '../../components/ScreenShell';
 import { BrandLogoRow } from '../../components/BrandHeader';
 import PhoneInput from '../../components/PhoneInput';
@@ -52,18 +51,26 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <ScreenShell showWave={false} contentStyle={styles.scrollPad}>
-      {/* Top logo + "Apply for a Loan in Just a Few Clicks" corner bubble */}
-      <View style={styles.topRow}>
-        <View style={{ flex: 1 }}>
-          <BrandLogoRow />
-        </View>
-        <View style={styles.promoBubble}>
+      {/* Top-right translucent quarter-circle promo arc pinned flush to corner */}
+      <View style={styles.cornerArcWrap} pointerEvents="none">
+        <Svg width={210} height={180} viewBox="0 0 210 180">
+          <Circle cx="165" cy="18" r="145" fill="#DCEEFF" opacity="0.52" />
+          <Circle cx="170" cy="12" r="112" fill="#E9F5FF" opacity="0.72" />
+        </Svg>
+        <View style={styles.promoTextWrap}>
           <Text style={styles.promoLine1}>Apply for a Loan</Text>
           <Text style={styles.promoLine2}>
             in Just a <Text style={styles.promoTeal}>Few Clicks</Text>
           </Text>
-          <View style={styles.promoUnderline} />
+          <Svg width={120} height={8} viewBox="0 0 120 8" style={{ marginTop: 2 }}>
+            <Path d="M4,6 Q58,1 116,4" stroke={colors.tealBright} strokeWidth="2.5" strokeLinecap="round" fill="none" />
+          </Svg>
         </View>
+      </View>
+
+      {/* Stacked Brand Logo matching Login Page.png */}
+      <View style={styles.logoSection}>
+        <BrandLogoRow stacked />
       </View>
 
       {/* Welcome Heading */}
@@ -75,7 +82,7 @@ export default function LoginScreen({ navigation }) {
       {/* Mobile Number Field */}
       <View style={styles.fieldGroup}>
         <View style={styles.labelRow}>
-          <Ionicons name="phone-portrait-outline" size={17} color={colors.bluePrimary} />
+          <Ionicons name="phone-portrait" size={17} color={colors.bluePrimary} />
           <Text style={styles.label}>Mobile Number</Text>
         </View>
         <PhoneInput value={phone} onChangeText={setPhone} />
@@ -97,7 +104,10 @@ export default function LoginScreen({ navigation }) {
             secureTextEntry={!showPassword}
             autoCapitalize="none"
           />
-          <TouchableOpacity onPress={() => setShowPassword((v) => !v)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity
+            onPress={() => setShowPassword((v) => !v)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Ionicons
               name={showPassword ? 'eye-outline' : 'eye-off-outline'}
               size={20}
@@ -121,7 +131,7 @@ export default function LoginScreen({ navigation }) {
         onPress={handleLogin}
         loading={loading}
         leftIcon={<MaterialCommunityIcons name="login-variant" size={22} color={colors.white} />}
-        style={{ marginTop: 6 }}
+        style={{ marginTop: 4 }}
       />
 
       {/* Divider */}
@@ -143,33 +153,34 @@ export default function LoginScreen({ navigation }) {
       </View>
 
       {/* Trust Strip */}
-      <TrustStrip style={{ marginTop: 14 }} />
+      <TrustStrip style={{ marginTop: 12 }} />
 
-      {/* Bottom Skyline + Wave Artwork matching Login Page.png */}
+      {/* Bottom Skyline + Rising Arrow + Couple (transparent!) + Layered Wave */}
       <View style={styles.bottomArtWrap} pointerEvents="none">
-        <Svg width={SCREEN_W} height={116} viewBox="0 0 390 116" preserveAspectRatio="none">
-          {/* Subtle cityscape silhouettes */}
-          <Rect x="175" y="42" width="26" height="60" fill="#DCECF9" rx="2" />
-          <Rect x="206" y="28" width="32" height="74" fill="#CEE4F7" rx="2" />
-          <Rect x="245" y="48" width="28" height="54" fill="#DCECF9" rx="2" />
-          <Rect x="278" y="34" width="36" height="68" fill="#C9E1F6" rx="2" />
-          <Rect x="320" y="54" width="24" height="48" fill="#DCECF9" rx="2" />
-          {/* Rising arrow accent */}
+        <Svg width={SCREEN_W} height={154} viewBox="0 0 390 154" preserveAspectRatio="none">
+          {/* Cityscape silhouettes behind right side */}
+          <Rect x="165" y="60" width="24" height="68" fill="#DCECF9" rx="2" />
+          <Rect x="195" y="42" width="32" height="86" fill="#CEE4F7" rx="2" />
+          <Rect x="234" y="64" width="28" height="64" fill="#DCECF9" rx="2" />
+          <Rect x="268" y="44" width="38" height="84" fill="#C9E1F6" rx="2" />
+          <Rect x="314" y="68" width="26" height="60" fill="#DCECF9" rx="2" />
+          <Rect x="346" y="54" width="30" height="74" fill="#D5E9FA" rx="2" />
+          {/* Rising arrow behind right cityscape */}
           <Path
-            d="M235,88 Q290,72 342,30"
-            stroke="#8FD1F8"
-            strokeWidth="7"
+            d="M238,108 Q298,86 350,36"
+            stroke="#8BCFF8"
+            strokeWidth="8"
             strokeLinecap="round"
             fill="none"
           />
-          <Path d="M331,26 L349,22 L344,40 Z" fill="#8FD1F8" />
-          {/* Teal & Blue layered wave */}
+          <Path d="M337,32 L357,26 L352,47 Z" fill="#8BCFF8" />
+          {/* Layered teal & blue bottom wave */}
           <Path
-            d="M0,74 C80,58 145,98 255,80 C320,69 360,52 390,58 L390,116 L0,116 Z"
-            fill="#00CFA5"
+            d="M0,104 C82,82 150,128 258,106 C322,94 360,76 390,82 L390,154 L0,154 Z"
+            fill="#00D2A7"
           />
           <Path
-            d="M0,88 C115,64 210,108 390,70 L390,116 L0,116 Z"
+            d="M0,120 C115,92 210,142 390,96 L390,154 L0,154 Z"
             fill="#005AD6"
           />
         </Svg>
@@ -188,27 +199,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 0,
   },
-  topRow: {
-    flexDirection: 'row',
+  cornerArcWrap: {
+    position: 'absolute',
+    top: -10,
+    right: -14,
+    width: 210,
+    height: 180,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
+    justifyContent: 'center',
+    zIndex: 0,
   },
-  promoBubble: {
-    backgroundColor: '#E5F2FD',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+  promoTextWrap: {
+    position: 'absolute',
+    top: 48,
+    right: 22,
     alignItems: 'center',
-    marginLeft: 8,
+    transform: [{ rotate: '-8deg' }],
   },
   promoLine1: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '700',
     color: colors.navy,
   },
   promoLine2: {
-    fontSize: 12.5,
+    fontSize: 14,
     fontWeight: '800',
     color: colors.navy,
     marginTop: 1,
@@ -216,16 +230,15 @@ const styles = StyleSheet.create({
   promoTeal: {
     color: colors.tealPrimary,
   },
-  promoUnderline: {
-    width: 68,
-    height: 2,
-    borderRadius: 2,
-    backgroundColor: colors.tealBright,
-    marginTop: 3,
+  logoSection: {
+    alignItems: 'flex-start',
+    marginTop: 10,
+    marginLeft: 12,
+    zIndex: 2,
   },
   headingWrap: {
-    marginTop: 22,
-    marginBottom: 18,
+    marginTop: 14,
+    marginBottom: 14,
   },
   title: {
     fontSize: 32,
@@ -237,16 +250,16 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '500',
     color: colors.textSecondary,
-    marginTop: 4,
+    marginTop: 3,
   },
   fieldGroup: {
-    marginBottom: 14,
+    marginBottom: 13,
   },
   labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    marginBottom: 7,
+    marginBottom: 6,
   },
   label: {
     fontSize: 14.5,
@@ -270,7 +283,7 @@ const styles = StyleSheet.create({
   },
   forgotWrap: {
     alignSelf: 'flex-end',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   forgotText: {
     fontSize: 13.5,
@@ -280,7 +293,7 @@ const styles = StyleSheet.create({
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: 16,
+    marginVertical: 14,
   },
   dividerLine: {
     flex: 1,
@@ -299,14 +312,14 @@ const styles = StyleSheet.create({
   bottomArtWrap: {
     marginHorizontal: -20,
     marginTop: 'auto',
-    paddingTop: 18,
+    paddingTop: 10,
     position: 'relative',
   },
   coupleImg: {
     position: 'absolute',
-    left: 6,
-    bottom: 8,
-    width: 148,
-    height: 112,
+    left: 2,
+    bottom: 0,
+    width: 178,
+    height: 146,
   },
 });

@@ -36,7 +36,7 @@ export default function CustomTabBar({ state, navigation }) {
         return (
           <TouchableOpacity
             key={route.key}
-            style={styles.tab}
+            style={[styles.tab, route.name === 'ApplicationsTab' && { flex: 1.32 }]}
             onPress={onPress}
             activeOpacity={0.75}
           >
@@ -48,6 +48,8 @@ export default function CustomTabBar({ state, navigation }) {
             <Text
               style={[styles.label, isFocused && styles.labelActive]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
               {cfg.label}
             </Text>
@@ -66,19 +68,20 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderLight,
     paddingTop: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     ...shadows.tabBar,
   },
   tab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   label: {
-    fontSize: 10.5,
+    fontSize: 9.8,
     fontWeight: '600',
     color: '#64748B',
+    textAlign: 'center',
   },
   labelActive: {
     color: colors.bluePrimary,

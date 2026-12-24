@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   StyleSheet,
   Modal,
   FlatList,
+  Alert,
+  Animated,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
@@ -28,6 +30,20 @@ export default function EligibilityCalculatorScreen({ navigation }) {
   const [tenure, setTenure] = useState(20);
   const [rate, setRate] = useState(8.5);
   const [picker, setPicker] = useState(null); // 'tenure' | 'rate'
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  const formatCommaInput = (raw) => {
+    const digits = String(raw || '').replace(/[^\d]/g, '');
+    if (!digits) return '';
+    return new Intl.NumberFormat('en-IN').format(Number(digits));
+  };
+
+  const handlePulseResult = () => {
+    Animated.sequence([
+      Animated.timing(pulseAnim, { toValue: 1.03, duration: 130, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 1, duration: 160, useNativeDriver: true }),
+    ]).start();
+  };
 
   const result = useMemo(
     () =>
@@ -71,13 +87,15 @@ export default function EligibilityCalculatorScreen({ navigation }) {
           <View style={styles.labelRow}>
             <Ionicons name="briefcase" size={18} color={colors.bluePrimary} />
             <Text style={styles.label}>Monthly Income</Text>
-            <Ionicons name="information-circle-outline" size={14} color={colors.bluePrimary} />
+            <TouchableOpacity onPress={() => Alert.alert('Monthly Income', 'Enter your net monthly take-home salary or average monthly business income.')}>
+              <Ionicons name="information-circle-outline" size={15} color={colors.bluePrimary} />
+            </TouchableOpacity>
           </View>
           <View style={styles.moneyInput}>
             <Text style={styles.rupee}>₹</Text>
             <TextInput
               style={styles.input}
-              value={income}
+              value={formatCommaInput(income)}
               onChangeText={(t) => setIncome(t.replace(/[^\d]/g, ''))}
               keyboardType="numeric"
               placeholder="75,000"
@@ -90,13 +108,15 @@ export default function EligibilityCalculatorScreen({ navigation }) {
           <View style={styles.labelRow}>
             <FontAwesome5 name="coins" size={16} color="#EAB308" />
             <Text style={styles.label}>Existing EMIs (if any)</Text>
-            <Ionicons name="information-circle-outline" size={14} color={colors.bluePrimary} />
+            <TouchableOpacity onPress={() => Alert.alert('Existing EMIs', 'Include total ongoing monthly EMIs across credit cards, car loans, or personal loans.')}>
+              <Ionicons name="information-circle-outline" size={15} color={colors.bluePrimary} />
+            </TouchableOpacity>
           </View>
           <View style={styles.moneyInput}>
             <Text style={styles.rupee}>₹</Text>
             <TextInput
               style={styles.input}
-              value={existingEmis}
+              value={formatCommaInput(existingEmis)}
               onChangeText={(t) => setExistingEmis(t.replace(/[^\d]/g, ''))}
               keyboardType="numeric"
               placeholder="10,000"
@@ -133,12 +153,13 @@ export default function EligibilityCalculatorScreen({ navigation }) {
 
         <GradientButton
           title="Check Eligibility"
-          onPress={() => {}}
+          onPress={handlePulseResult}
           leftIcon={<Ionicons name="calculator" size={20} color={colors.white} />}
         />
       </View>
 
       {/* Result Banner */}
+      <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
       <LinearGradient
         colors={gradients.summaryStrip}
         start={{ x: 0, y: 0 }}
@@ -160,6 +181,7 @@ export default function EligibilityCalculatorScreen({ navigation }) {
           <Text style={styles.emiApproxLabel}>per month</Text>
         </View>
       </LinearGradient>
+      </Animated.View>
 
       {/* Key Highlights */}
       <View style={styles.highlightsHead}>
@@ -445,3 +467,4 @@ const styles = StyleSheet.create({
     color: colors.navy,
   },
 });
+
