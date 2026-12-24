@@ -61,17 +61,28 @@ export function SAAutoAssignSettingsScreen({ navigation }) {
   const [enabled, setEnabled] = useState(false);
   const [hb, setHb] = useState('30');
   const [thresh, setThresh] = useState('90');
+  const [admins, setAdmins] = useState([]);
+  const [excludedIds, setExcludedIds] = useState([]);
 
   useEffect(() => {
-    staffApi.getAssignmentSettings(token).then((r) => {
+    Promise.all([
+      staffApi.getAssignmentSettings(token).catch(() => ({})),
+      staffApi.getAdmins(token).catch(() => ({ admins: [] })),
+    ]).then(([r, aRes]) => {
       const s = r.settings || {};
       setAlgo(s.algorithm || 'workload');
       setMaxLeads(String(s.maximum_leads_per_admin || 500));
       setEnabled(Boolean(s.auto_assignment_enabled));
       setHb(String(s.heartbeat_interval_sec || 30));
       setThresh(String(s.inactive_threshold_sec || 90));
-    }).catch(() => {});
+      setExcludedIds(Array.isArray(s.excluded_admin_ids) ? s.excluded_admin_ids.map(Number) : []);
+      setAdmins((aRes.admins || []).filter((a) => a.staffRole === 'ADMIN'));
+    });
   }, [token]);
+
+  const toggleExcluded = (id) => {
+    setExcludedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   const save = async () => {
     try {
@@ -79,6 +90,7 @@ export function SAAutoAssignSettingsScreen({ navigation }) {
         algorithm: algo,
         maximumLeadsPerAdmin: Number(maxLeads) || 500,
         autoAssignmentEnabled: enabled,
+        excludedAdminIds: excludedIds,
         heartbeatIntervalSec: Number(hb) || 30,
         inactiveThresholdSec: Number(thresh) || 90,
       });
@@ -105,6 +117,20 @@ export function SAAutoAssignSettingsScreen({ navigation }) {
             </TouchableOpacity>
           ))}
         </View>
+        <Text style={staffStyles.label}>Eligible / Excluded Admins</Text>
+        {admins.length === 0 ? <Text style={styles.sub}>No employee ADMIN accounts yet.</Text> : admins.map((a) => {
+          const isExcluded = excludedIds.includes(a.id);
+          return (
+            <TouchableOpacity key={a.id} style={styles.compRow} onPress={() => toggleExcluded(a.id)}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={styles.menuTitle}>{a.fullName} ({a.employeeId || '—'})</Text>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: isExcluded ? '#B91C1C' : '#166534' }}>
+                  {isExcluded ? 'EXCLUDED' : 'ELIGIBLE'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
         <Text style={staffStyles.label}>Max Leads per Admin</Text>
         <TextInput style={staffStyles.input} keyboardType="number-pad" value={maxLeads} onChangeText={setMaxLeads} />
         <Text style={staffStyles.label}>Heartbeat Interval (seconds)</Text>
@@ -119,12 +145,13 @@ export function SAAutoAssignSettingsScreen({ navigation }) {
 
 export function SAAnalyticsScreen({ navigation }) {
   const { token } = useStaffAuth();
+  const [range, setRange] = useState('30d');
   const [data, setData] = useState(null);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    staffApi.getSuperAdminAnalytics(token, { range: '30d' }).then(setData).catch(() => {});
-  }, [token]);
+    staffApi.getSuperAdminAnalytics(token, { range }).then(setData).catch(() => {});
+  }, [token, range]);
 
   const exportExcel = async () => {
     setExporting(true);
@@ -146,10 +173,30 @@ export function SAAnalyticsScreen({ navigation }) {
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
       <Text style={styles.title}>Performance Analytics</Text>
+      <View style={staffStyles.chipBar}>
+        <View style={staffStyles.row}>
+          {['today', '7d', '30d'].map((r) => (
+            <TouchableOpacity key={r} style={[staffStyles.chip, range === r && staffStyles.chipActive]} onPress={() => setRange(r)}>
+              <Text style={[staffStyles.chipText, range === r && staffStyles.chipTextActive]}>{r.toUpperCase()}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
       <Text style={staffStyles.disclaimer}>ℹ️ Call initiation counts do NOT equal connected calls or completed conversations.</Text>
       <GradientButton title={exporting ? 'Exporting…' : 'Export Excel Report (.xlsx)'} onPress={exportExcel} disabled={exporting} height={44} />
 
-      <SectionCard title="Admin Comparison (Last 30 Days)">
+      <SectionCard title="Lead Ageing (Open Leads)">
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          {(data?.leadAgeing || []).map((a) => (
+            <View key={a.label} style={{ alignItems: 'center', flex: 1 }}>
+              <Text style={{ fontSize: 18, fontWeight: '900', color: a.label === '15+d' ? '#DC2626' : colors.navy }}>{a.value}</Text>
+              <Text style={styles.sub}>{a.label}</Text>
+            </View>
+          ))}
+        </View>
+      </SectionCard>
+
+      <SectionCard title="Admin Comparison">
         {(data?.adminComparison || []).map((a) => (
           <View key={a.id} style={styles.compRow}>
             <Text style={styles.menuTitle}>{a.full_name} ({a.employee_id || '—'})</Text>
@@ -220,18 +267,35 @@ export function SAFollowUpsScreen({ navigation }) {
 export function SAAuditLogsScreen({ navigation }) {
   const { token } = useStaffAuth();
   const [logs, setLogs] = useState([]);
+  const [actionFilter, setActionFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await staffApi.getAuditLogs(token, { action: actionFilter.trim(), dateFrom: dateFrom.trim() });
+      setLogs(res.logs || []);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, actionFilter, dateFrom]);
+
   useEffect(() => {
-    staffApi.getAuditLogs(token).then((r) => setLogs(r.logs || [])).finally(() => setLoading(false));
-  }, [token]);
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
 
   return (
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
       <Text style={styles.title}>System Audit Logs</Text>
       <Text style={styles.sub}>Immutable log protected against Admin edits or deletion</Text>
-      {loading ? <LoadingState /> : logs.map((l) => (
+      <View style={[staffStyles.row, { marginTop: 8, marginBottom: 4 }]}>
+        <TextInput style={[staffStyles.input, { flex: 1.2, height: 38 }]} value={actionFilter} onChangeText={setActionFilter} placeholder="Action (e.g. LOGIN)" />
+        <TextInput style={[staffStyles.input, { flex: 0.8, height: 38 }]} value={dateFrom} onChangeText={setDateFrom} placeholder="From YYYY-MM-DD" />
+      </View>
+      {loading ? <LoadingState /> : logs.length === 0 ? <Text style={[styles.sub, { padding: 20, textAlign: 'center' }]}>No matching audit logs.</Text> : logs.map((l) => (
         <View key={l.id} style={[staffStyles.listCard, { marginTop: 6 }]}>
           <Text style={styles.menuTitle}>{l.action} ({l.entity_type} #{l.entity_id || '—'})</Text>
           <Text style={styles.sub}>{l.actor_name || 'System'} ({l.actor_role || '—'}) · {formatIST(l.created_at)}</Text>
@@ -242,7 +306,33 @@ export function SAAuditLogsScreen({ navigation }) {
 }
 
 export function SASettingsScreen({ navigation }) {
-  const { user, logout } = useStaffAuth();
+  const { token, user, logout } = useStaffAuth();
+  const [retention, setRetention] = useState('365');
+  const [waCompany, setWaCompany] = useState('Loan Solutions');
+  const [notifOn, setNotifOn] = useState(true);
+
+  useEffect(() => {
+    staffApi.getSettings(token).then((r) => {
+      const s = r.settings || {};
+      setRetention(String(s.data_retention_days || 365));
+      setWaCompany(s.whatsapp_company_name || 'Loan Solutions');
+      setNotifOn(s.notifications_enabled !== false);
+    }).catch(() => {});
+  }, [token]);
+
+  const save = async () => {
+    try {
+      await staffApi.updateSettings(token, {
+        dataRetentionDays: Number(retention) || 365,
+        whatsappCompanyName: waCompany.trim() || 'Loan Solutions',
+        notificationsEnabled: notifOn,
+      });
+      Alert.alert('Saved', 'System settings updated.');
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
   return (
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
@@ -250,6 +340,17 @@ export function SASettingsScreen({ navigation }) {
       <SectionCard title="Account">
         <Text style={styles.menuTitle}>{user?.fullName}</Text>
         <Text style={styles.sub}>{user?.email} · +91 {user?.phone} · Role: {user?.staffRole}</Text>
+      </SectionCard>
+      <SectionCard title="Operations & Retention">
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={styles.menuTitle}>In-App Notifications</Text>
+          <Switch value={notifOn} onValueChange={setNotifOn} trackColor={{ false: '#CBD5E1', true: colors.bluePrimary }} />
+        </View>
+        <Text style={staffStyles.label}>Default WhatsApp Company Name</Text>
+        <TextInput style={staffStyles.input} value={waCompany} onChangeText={setWaCompany} />
+        <Text style={staffStyles.label}>Audit Data Retention (days)</Text>
+        <TextInput style={staffStyles.input} keyboardType="number-pad" value={retention} onChangeText={setRetention} />
+        <GradientButton title="Save System Settings" onPress={save} height={44} style={{ marginTop: 12 }} />
       </SectionCard>
       <SectionCard title="Configuration Shortcuts">
         <TouchableOpacity style={styles.menuRow} onPress={() => navigation.navigate('SAAutoAssignSettings')}>

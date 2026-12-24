@@ -96,6 +96,8 @@ export const staffApi = {
   // Leads
   getLeads: (token, params = {}) => request(`/leads${buildQuery(params)}`, { token }),
   getLeadDetail: (token, id) => request(`/leads/${id}`, { token }),
+  createLead: (token, payload) => request('/leads', { method: 'POST', token, body: payload }),
+  updateLead: (token, id, payload) => request(`/leads/${id}`, { method: 'PUT', token, body: payload }),
   updateLeadStatus: (token, id, payload) => request(`/leads/${id}/status`, { method: 'PATCH', token, body: payload }),
   addLeadNote: (token, id, content) => request(`/leads/${id}/notes`, { method: 'POST', token, body: { content } }),
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Modal, Alert, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -15,6 +15,35 @@ export function AdminFollowUpsScreen({ navigation }) {
   const [bucket, setBucket] = useState('today');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [resched, setResched] = useState(null);
+  const [rDate, setRDate] = useState('');
+  const [rTime, setRTime] = useState('11:00');
+  const [rNotes, setRNotes] = useState('');
+
+  const openResched = (f) => {
+    setResched(f);
+    setRDate(f.scheduled_date || '');
+    setRTime(f.scheduled_time || '11:00');
+    setRNotes(f.notes || '');
+  };
+
+  const saveResched = async () => {
+    if (!resched || !/^\d{4}-\d{2}-\d{2}$/.test(rDate.trim())) {
+      Alert.alert('Date Format', 'Use YYYY-MM-DD (e.g. 2026-12-26).');
+      return;
+    }
+    try {
+      await staffApi.updateFollowUp(token, resched.id, {
+        scheduledDate: rDate.trim(),
+        scheduledTime: rTime.trim() || '11:00',
+        notes: rNotes.trim(),
+      });
+      setResched(null);
+      load();
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,13 +89,37 @@ export function AdminFollowUpsScreen({ navigation }) {
               <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>Open Lead</Text>
             </TouchableOpacity>
             {f.followup_status === 'pending' && (
-              <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#DCFCE7' }]} onPress={() => markDone(f.id)}>
-                <Text style={[staffStyles.actionTxt, { color: '#166534' }]}>Mark Complete</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#EEF2FF' }]} onPress={() => openResched(f)}>
+                  <Text style={[staffStyles.actionTxt, { color: '#4338CA' }]}>Reschedule</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#DCFCE7' }]} onPress={() => markDone(f.id)}>
+                  <Text style={[staffStyles.actionTxt, { color: '#166534' }]}>Complete</Text>
+                </TouchableOpacity>
+              </>
             )}
           </View>
         </View>
       ))}
+
+      <Modal visible={Boolean(resched)} transparent animationType="fade" onRequestClose={() => setResched(null)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Reschedule Follow-Up</Text>
+              <TouchableOpacity onPress={() => setResched(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={styles.sub}>{resched?.customer_name}</Text>
+            <Text style={staffStyles.label}>Date (YYYY-MM-DD)</Text>
+            <TextInput style={staffStyles.input} value={rDate} onChangeText={setRDate} placeholder="2026-12-27" />
+            <Text style={staffStyles.label}>Time (HH:mm IST)</Text>
+            <TextInput style={staffStyles.input} value={rTime} onChangeText={setRTime} placeholder="11:30" />
+            <Text style={staffStyles.label}>Notes</Text>
+            <TextInput style={staffStyles.input} value={rNotes} onChangeText={setRNotes} placeholder="Callback notes…" />
+            <GradientButton title="Save Reschedule" onPress={saveResched} height={44} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
     </ScreenShell>
   );
 }

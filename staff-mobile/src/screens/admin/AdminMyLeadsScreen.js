@@ -19,6 +19,8 @@ const CALL_OUTCOMES = [
 export default function AdminMyLeadsScreen({ navigation }) {
   const { token } = useStaffAuth();
   const [leads, setLeads] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0, hasPrev: false, hasNext: false });
+  const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -39,16 +41,17 @@ export default function AdminMyLeadsScreen({ navigation }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = { page: 1, limit: 50, search: search.trim() };
+      const params = { page, limit: 50, search: search.trim() };
       if (filter !== 'all') params.status = filter;
       const res = await staffApi.getLeads(token, params);
       setLeads(res.leads || []);
+      if (res.pagination) setPagination(res.pagination);
     } catch (err) {
       Alert.alert('Load Error', err.message);
     } finally {
       setLoading(false);
     }
-  }, [token, filter, search]);
+  }, [token, page, filter, search]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -154,19 +157,19 @@ export default function AdminMyLeadsScreen({ navigation }) {
         }
       />
 
-      <Text style={styles.title}>My Assigned Leads ({leads.length})</Text>
+      <Text style={styles.title}>My Assigned Leads ({pagination.total})</Text>
       <TextInput
         style={[staffStyles.input, { marginTop: 8 }]}
         placeholder="Search name, mobile or city…"
         placeholderTextColor={colors.textPlaceholder}
         value={search}
-        onChangeText={setSearch}
+        onChangeText={(t) => { setSearch(t); setPage(1); }}
       />
 
       <View style={staffStyles.chipBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
           {STATUS_FILTERS.map((s) => (
-            <TouchableOpacity key={s} style={[staffStyles.chip, filter === s && staffStyles.chipActive]} onPress={() => setFilter(s)}>
+            <TouchableOpacity key={s} style={[staffStyles.chip, filter === s && staffStyles.chipActive]} onPress={() => { setFilter(s); setPage(1); }}>
               <Text style={[staffStyles.chipText, filter === s && staffStyles.chipTextActive]}>{s.replace(/_/g, ' ').toUpperCase()}</Text>
             </TouchableOpacity>
           ))}
@@ -204,6 +207,26 @@ export default function AdminMyLeadsScreen({ navigation }) {
           </View>
         </View>
       ))}
+
+      {pagination.totalPages > 1 && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }}>
+          <TouchableOpacity
+            disabled={!pagination.hasPrev}
+            style={[staffStyles.chip, !pagination.hasPrev && { opacity: 0.4 }]}
+            onPress={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            <Text style={staffStyles.chipText}>Prev</Text>
+          </TouchableOpacity>
+          <Text style={styles.meta}>Page {pagination.page} / {pagination.totalPages}</Text>
+          <TouchableOpacity
+            disabled={!pagination.hasNext}
+            style={[staffStyles.chip, !pagination.hasNext && { opacity: 0.4 }]}
+            onPress={() => setPage((p) => p + 1)}
+          >
+            <Text style={staffStyles.chipText}>Next</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Post-call Outcome Modal */}
       <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>

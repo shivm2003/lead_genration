@@ -90,8 +90,19 @@ function cellToStr(v) {
 }
 
 async function parseStaffSpreadsheet(buffer, fileName = '') {
-  if (String(fileName).toLowerCase().endsWith('.csv')) {
+  const lower = String(fileName).toLowerCase();
+  if (lower.endsWith('.csv')) {
     return parseCsvText(buffer.toString('utf8'));
+  }
+  // Reject legacy binary Excel 97-2003 (.xls OLE2 magic bytes) clearly instead of crashing ExcelJS
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0xD0 &&
+    buffer[1] === 0xCF &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xE0
+  ) {
+    throw new Error('Legacy binary .xls format is not supported. Please re-save the file as .xlsx or .csv and upload again.');
   }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
@@ -1190,6 +1201,108 @@ function createStaffRouter(pool) {
       ipAddress: getClientIp(req)
     });
     res.json({ success: true, ...result });
+  });
+
+  // Create single lead manually (SUPER ADMIN)
+  router.post('/leads', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const fullName = String(req.body?.fullName || '').trim().slice(0, 255);
+      const phone = normalizeMobilePhone(req.body?.phone);
+      const alternateMobile = req.body?.alternateMobile ? normalizeMobilePhone(req.body.alternateMobile) || null : null;
+      const email = String(req.body?.email || '').trim().slice(0, 255) || null;
+      const city = String(req.body?.city || '').trim().slice(0, 150) || null;
+      const state = String(req.body?.state || '').trim().slice(0, 120) || null;
+      const pincode = String(req.body?.pincode || '').trim().slice(0, 20) || null;
+      const loanType = String(req.body?.loanType || 'General').trim().slice(0, 100) || 'General';
+      const rawAmt = String(req.body?.loanAmount ?? '').trim();
+      const cleanedAmt = rawAmt.replace(/[^0-9.]/g, '');
+      const loanAmount = !rawAmt || rawAmt.startsWith('-') || !cleanedAmt || !Number.isFinite(Number(cleanedAmt)) || Number(cleanedAmt) <= 0 ? null : Number(cleanedAmt);
+      const employmentType = String(req.body?.employmentType || '').trim().slice(0, 80) || null;
+      const companyName = String(req.body?.companyName || '').trim().slice(0, 150) || null;
+      const source = String(req.body?.source || 'manual').trim().slice(0, 100) || 'manual';
+      const remarks = String(req.body?.remarks || '').trim().slice(0, 2000);
+
+      if (!fullName) return res.status(400).json({ error: 'Customer name is required.' });
+      if (phone.length !== 10) return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
+
+      const ins = await pool.query(
+        `
+          INSERT INTO loan_solutions_calling_data
+            (full_name, phone, alternate_mobile, email, city, state, pincode,
+             loan_type, loan_amount, employment_type, company_name, source, remarks, status, created_by)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'new',$14)
+          RETURNING *;
+        `,
+        [fullName, phone, alternateMobile, email, city, state, pincode, loanType, loanAmount, employmentType, companyName, source, remarks, req.staff.name]
+      );
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'LEAD_CREATED_MANUAL',
+        entityType: 'calling_lead',
+        entityId: String(ins.rows[0].id),
+        newValues: { fullName, phone, loanType },
+        ipAddress: getClientIp(req)
+      });
+      res.status(201).json({ success: true, lead: sanitizeLeadForStaff(ins.rows[0], true) });
+    } catch (err) {
+      console.error('[StaffLeads] Create error:', err.message);
+      res.status(500).json({ error: 'Failed to create lead.' });
+    }
+  });
+
+  // Update lead details manually (SUPER ADMIN)
+  router.put('/leads/:id', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid lead ID.' });
+      const prevRes = await pool.query(`SELECT * FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [id]);
+      if (prevRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      const p = prevRes.rows[0];
+
+      const fullName = String(req.body?.fullName ?? p.full_name).trim().slice(0, 255);
+      const phone = req.body?.phone !== undefined ? normalizeMobilePhone(req.body.phone) : p.phone;
+      const alternateMobile = req.body?.alternateMobile !== undefined ? (normalizeMobilePhone(req.body.alternateMobile) || null) : p.alternate_mobile;
+      const email = req.body?.email !== undefined ? (String(req.body.email || '').trim().slice(0, 255) || null) : p.email;
+      const city = req.body?.city !== undefined ? (String(req.body.city || '').trim().slice(0, 150) || null) : p.city;
+      const state = req.body?.state !== undefined ? (String(req.body.state || '').trim().slice(0, 120) || null) : p.state;
+      const pincode = req.body?.pincode !== undefined ? (String(req.body.pincode || '').trim().slice(0, 20) || null) : p.pincode;
+      const loanType = String(req.body?.loanType ?? p.loan_type ?? 'General').trim().slice(0, 100);
+      let loanAmount = p.loan_amount;
+      if (req.body?.loanAmount !== undefined) {
+        const raw = String(req.body.loanAmount ?? '').trim();
+        const cleaned = raw.replace(/[^0-9.]/g, '');
+        loanAmount = !raw || raw.startsWith('-') || !cleaned || !Number.isFinite(Number(cleaned)) ? null : Number(cleaned);
+      }
+      const employmentType = req.body?.employmentType !== undefined ? (String(req.body.employmentType || '').trim().slice(0, 80) || null) : p.employment_type;
+      const companyName = req.body?.companyName !== undefined ? (String(req.body.companyName || '').trim().slice(0, 150) || null) : p.company_name;
+      const remarks = req.body?.remarks !== undefined ? String(req.body.remarks || '').trim().slice(0, 2000) : p.remarks;
+
+      if (!fullName || phone.length !== 10) return res.status(400).json({ error: 'Valid name and 10-digit mobile required.' });
+
+      const upd = await pool.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET full_name=$2, phone=$3, alternate_mobile=$4, email=$5, city=$6, state=$7, pincode=$8,
+              loan_type=$9, loan_amount=$10, employment_type=$11, company_name=$12, remarks=$13, updated_at=CURRENT_TIMESTAMP
+          WHERE id=$1 RETURNING *;
+        `,
+        [id, fullName, phone, alternateMobile, email, city, state, pincode, loanType, loanAmount, employmentType, companyName, remarks]
+      );
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'LEAD_UPDATED',
+        entityType: 'calling_lead',
+        entityId: String(id),
+        newValues: { fullName, phone, loanType, city },
+        ipAddress: getClientIp(req)
+      });
+      res.json({ success: true, lead: sanitizeLeadForStaff(upd.rows[0], true) });
+    } catch (err) {
+      console.error('[StaffLeads] Update error:', err.message);
+      res.status(500).json({ error: 'Failed to update lead.' });
+    }
   });
 
   // ═══════════════════ LEADS (ROLE-SCOPED) ═══════════════════

@@ -206,15 +206,46 @@ function createStaffOpsRouter(pool) {
     res.json({ calls: r.rows.map(sanitizeCallEventForAdmin) });
   });
 
+  function buildCallAuditFilter(query = {}) {
+    const conds = []; const params = [];
+    if (query.adminId && Number.isFinite(Number(query.adminId))) {
+      params.push(Number(query.adminId));
+      conds.push(`ce.admin_id = $${params.length}`);
+    }
+    if (query.leadId && Number.isFinite(Number(query.leadId))) {
+      params.push(Number(query.leadId));
+      conds.push(`ce.lead_id = $${params.length}`);
+    }
+    if (query.outcome && CALL_OUTCOMES.has(String(query.outcome).toUpperCase())) {
+      params.push(String(query.outcome).toUpperCase());
+      conds.push(`ce.call_outcome = $${params.length}`);
+    }
+    if (query.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(String(query.dateFrom))) {
+      params.push(String(query.dateFrom));
+      conds.push(`(ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`);
+    }
+    if (query.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(String(query.dateTo))) {
+      params.push(String(query.dateTo));
+      conds.push(`(ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`);
+    }
+    if (query.search) {
+      params.push(`%${String(query.search).trim()}%`);
+      conds.push(`(ce.mobile_number ILIKE $${params.length} OR c.full_name ILIKE $${params.length} OR u.full_name ILIKE $${params.length})`);
+    }
+    return { where: conds.length ? `WHERE ${conds.join(' AND ')}` : '', params };
+  }
+
   router.get('/superadmin/calls/export.csv', auth, requireSuperAdmin, async (req, res) => {
+    const { where, params } = buildCallAuditFilter(req.query);
     const r = await pool.query(`
       SELECT ce.id, ce.lead_id, c.full_name AS customer_name, ce.mobile_number,
              u.full_name AS admin_name, ce.call_initiated_at, ce.call_outcome, ce.outcome_notes, ce.outcome_recorded_at
       FROM loan_solutions_call_events ce
       JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
       JOIN loan_solutions_users u ON u.id = ce.admin_id
+      ${where}
       ORDER BY ce.call_initiated_at DESC LIMIT 5000;
-    `);
+    `, params);
     const header = ['Event ID', 'Lead ID', 'Customer', 'Mobile', 'Admin', 'Initiated At (IST)', 'Initiated At (UTC)', 'Outcome (Admin-Entered)', 'Notes'].map(sanitizeCsvCell).join(',');
     const lines = r.rows.map((x) => [
       x.id, x.lead_id, x.customer_name, x.mobile_number, x.admin_name,
@@ -226,25 +257,43 @@ function createStaffOpsRouter(pool) {
     res.send(`\uFEFF${[header, ...lines].join('\r\n')}\r\n`);
   });
 
+  router.get('/superadmin/calls/export.xlsx', auth, requireSuperAdmin, async (req, res) => {
+    const { where, params } = buildCallAuditFilter(req.query);
+    const r = await pool.query(`
+      SELECT ce.id, ce.lead_id, c.full_name AS customer_name, ce.mobile_number,
+             u.full_name AS admin_name, ce.call_initiated_at, ce.call_outcome, ce.outcome_notes
+      FROM loan_solutions_call_events ce
+      JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
+      JOIN loan_solutions_users u ON u.id = ce.admin_id
+      ${where}
+      ORDER BY ce.call_initiated_at DESC LIMIT 5000;
+    `, params);
+    const wb = new ExcelJS.Workbook();
+    const sh = wb.addWorksheet('Call Audit');
+    sh.columns = [
+      { header: 'Event ID', key: 'id', width: 10 },
+      { header: 'Lead ID', key: 'lead_id', width: 10 },
+      { header: 'Customer', key: 'customer_name', width: 22 },
+      { header: 'Mobile', key: 'mobile_number', width: 15 },
+      { header: 'Admin', key: 'admin_name', width: 20 },
+      { header: 'Initiated (IST)', key: 'ist', width: 24 },
+      { header: 'Initiated (UTC)', key: 'utc', width: 26 },
+      { header: 'Outcome (Admin-Entered)', key: 'outcome', width: 22 },
+      { header: 'Notes', key: 'outcome_notes', width: 32 }
+    ];
+    r.rows.forEach((x) => sh.addRow({
+      ...x,
+      ist: formatTimestampIST(x.call_initiated_at),
+      utc: new Date(x.call_initiated_at).toISOString(),
+      outcome: x.call_outcome || 'DIALLER_OPENED'
+    }));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="call-audit-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  });
+
   router.get('/superadmin/calls', auth, requireSuperAdmin, async (req, res) => {
-    const conds = []; const params = [];
-    if (req.query.adminId && Number.isFinite(Number(req.query.adminId))) {
-      params.push(Number(req.query.adminId));
-      conds.push(`ce.admin_id = $${params.length}`);
-    }
-    if (req.query.leadId && Number.isFinite(Number(req.query.leadId))) {
-      params.push(Number(req.query.leadId));
-      conds.push(`ce.lead_id = $${params.length}`);
-    }
-    if (req.query.outcome && CALL_OUTCOMES.has(String(req.query.outcome).toUpperCase())) {
-      params.push(String(req.query.outcome).toUpperCase());
-      conds.push(`ce.call_outcome = $${params.length}`);
-    }
-    if (req.query.search) {
-      params.push(`%${String(req.query.search).trim()}%`);
-      conds.push(`(ce.mobile_number ILIKE $${params.length} OR c.full_name ILIKE $${params.length} OR u.full_name ILIKE $${params.length})`);
-    }
-    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const { where, params } = buildCallAuditFilter(req.query);
     const r = await pool.query(
       `
         SELECT ce.*, c.full_name AS customer_name, c.loan_type, u.full_name AS admin_name, u.employee_id
@@ -507,7 +556,7 @@ function createStaffOpsRouter(pool) {
   router.get('/analytics/superadmin', auth, requireSuperAdmin, async (req, res) => {
     try {
       const range = getDateRangeFilter(req.query);
-      const [kpiRes, statusRes, adminCompRes, callsDailyRes] = await Promise.all([
+      const [kpiRes, statusRes, adminCompRes, callsDailyRes, allocDailyRes, convTrendRes, fuCompRes, ageingRes] = await Promise.all([
         pool.query(`
           SELECT
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE) AS total_leads,
@@ -538,10 +587,41 @@ function createStaffOpsRouter(pool) {
           FROM loan_solutions_call_events
           WHERE (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
           GROUP BY day ORDER BY day ASC;
-        `, [range.from, range.to])
+        `, [range.from, range.to]),
+        pool.query(`
+          SELECT (assigned_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS count
+          FROM loan_solutions_lead_assignments
+          WHERE (assigned_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
+          GROUP BY day ORDER BY day ASC;
+        `, [range.from, range.to]),
+        pool.query(`
+          SELECT (updated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS count
+          FROM loan_solutions_calling_data
+          WHERE LOWER(status) IN ('converted','lead')
+            AND (updated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
+          GROUP BY day ORDER BY day ASC;
+        `, [range.from, range.to]),
+        pool.query(`
+          SELECT
+            COUNT(*) FILTER (WHERE followup_status = 'completed')::int AS completed,
+            COUNT(*) FILTER (WHERE followup_status = 'pending' AND scheduled_at >= CURRENT_TIMESTAMP)::int AS upcoming,
+            COUNT(*) FILTER (WHERE followup_status = 'pending' AND scheduled_at < CURRENT_TIMESTAMP)::int AS overdue
+          FROM loan_solutions_lead_followups;
+        `),
+        pool.query(`
+          SELECT
+            COUNT(*) FILTER (WHERE EXTRACT(DAY FROM (CURRENT_TIMESTAMP - created_at)) <= 3)::int AS d0_3,
+            COUNT(*) FILTER (WHERE EXTRACT(DAY FROM (CURRENT_TIMESTAMP - created_at)) BETWEEN 4 AND 7)::int AS d4_7,
+            COUNT(*) FILTER (WHERE EXTRACT(DAY FROM (CURRENT_TIMESTAMP - created_at)) BETWEEN 8 AND 14)::int AS d8_14,
+            COUNT(*) FILTER (WHERE EXTRACT(DAY FROM (CURRENT_TIMESTAMP - created_at)) >= 15)::int AS d15_plus
+          FROM loan_solutions_calling_data
+          WHERE is_archived = FALSE AND LOWER(status) NOT IN ('converted','lead','rejected','invalid');
+        `)
       ]);
 
       const k = kpiRes.rows[0] || {};
+      const fu = fuCompRes.rows[0] || { completed: 0, upcoming: 0, overdue: 0 };
+      const ag = ageingRes.rows[0] || { d0_3: 0, d4_7: 0, d8_14: 0, d15_plus: 0 };
       res.json({
         range,
         note: 'Call initiation counts reflect dialler launches only, not verified connected conversations.',
@@ -562,7 +642,16 @@ function createStaffOpsRouter(pool) {
           ...a,
           conversionRate: a.assigned > 0 ? Number(((a.converted / a.assigned) * 100).toFixed(1)) : 0
         })),
-        dailyCalls: callsDailyRes.rows
+        dailyCalls: callsDailyRes.rows,
+        dailyAllocation: allocDailyRes.rows,
+        conversionTrend: convTrendRes.rows,
+        followUpCompletion: fu,
+        leadAgeing: [
+          { label: '0-3d', value: ag.d0_3 ?? 0 },
+          { label: '4-7d', value: ag.d4_7 ?? 0 },
+          { label: '8-14d', value: ag.d8_14 ?? 0 },
+          { label: '15+d', value: ag.d15_plus ?? 0 }
+        ]
       });
     } catch (err) {
       console.error('[Analytics] SA error:', err.message);
@@ -650,9 +739,25 @@ function createStaffOpsRouter(pool) {
 
   // ═══════════════════ AUDIT LOGS & SETTINGS ═══════════════════
   router.get('/audit-logs', auth, requireSuperAdmin, async (req, res) => {
+    const conds = []; const params = [];
     const action = String(req.query.action || '').trim();
-    const params = [];
-    const where = action ? (params.push(`%${action}%`), `WHERE l.action ILIKE $1`) : '';
+    if (action) {
+      params.push(`%${action}%`);
+      conds.push(`l.action ILIKE $${params.length}`);
+    }
+    if (req.query.actorId && Number.isFinite(Number(req.query.actorId))) {
+      params.push(Number(req.query.actorId));
+      conds.push(`l.actor_id = $${params.length}`);
+    }
+    if (req.query.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateFrom))) {
+      params.push(String(req.query.dateFrom));
+      conds.push(`(l.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`);
+    }
+    if (req.query.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateTo))) {
+      params.push(String(req.query.dateTo));
+      conds.push(`(l.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`);
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const r = await pool.query(
       `SELECT l.*, u.full_name AS actor_name FROM loan_solutions_system_audit_logs l LEFT JOIN loan_solutions_users u ON u.id = l.actor_id ${where} ORDER BY l.created_at DESC LIMIT 200;`,
       params
@@ -669,11 +774,28 @@ function createStaffOpsRouter(pool) {
     const hb = Math.max(15, Math.min(300, Number.parseInt(req.body?.heartbeatIntervalSec, 10) || 30));
     const thresh = Math.max(45, Math.min(900, Number.parseInt(req.body?.inactiveThresholdSec, 10) || 90));
     const maxLeads = Math.max(1, Math.min(100000, Number.parseInt(req.body?.maximumLeadsPerAdmin, 10) || 500));
+    const retention = Math.max(30, Math.min(3650, Number.parseInt(req.body?.dataRetentionDays, 10) || 365));
+    const notifEnabled = req.body?.notificationsEnabled !== false;
+    const waCompany = String(req.body?.whatsappCompanyName || 'Loan Solutions').trim().slice(0, 120) || 'Loan Solutions';
     const r = await pool.query(
-      `UPDATE loan_solutions_assignment_settings SET heartbeat_interval_sec=$1, inactive_threshold_sec=$2, maximum_leads_per_admin=$3, updated_by=$4, updated_at=CURRENT_TIMESTAMP WHERE id=1 RETURNING *;`,
-      [hb, thresh, maxLeads, req.staff.userId]
+      `
+        UPDATE loan_solutions_assignment_settings
+        SET heartbeat_interval_sec=$1, inactive_threshold_sec=$2, maximum_leads_per_admin=$3,
+            data_retention_days=$4, notifications_enabled=$5, whatsapp_company_name=$6,
+            updated_by=$7, updated_at=CURRENT_TIMESTAMP
+        WHERE id=1 RETURNING *;
+      `,
+      [hb, thresh, maxLeads, retention, notifEnabled, waCompany, req.staff.userId]
     );
-    await writeAuditLog(pool, { actorId: req.staff.userId, actorRole: req.staff.staffRole, action: 'SETTINGS_UPDATED', entityType: 'settings', entityId: '1', newValues: { hb, thresh, maxLeads }, ipAddress: getClientIp(req) });
+    await writeAuditLog(pool, {
+      actorId: req.staff.userId,
+      actorRole: req.staff.staffRole,
+      action: 'SETTINGS_UPDATED',
+      entityType: 'settings',
+      entityId: '1',
+      newValues: { hb, thresh, maxLeads, retention, notifEnabled, waCompany },
+      ipAddress: getClientIp(req)
+    });
     res.json({ success: true, settings: r.rows[0] });
   });
 

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import GradientButton from '../../components/GradientButton';
+import { useToast } from '../../components/ToastProvider';
 import { StatusPill, LoadingState, EmptyState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -22,6 +24,7 @@ const FILTERS = [
 
 export default function SALeadDatabaseScreen({ navigation }) {
   const { token } = useStaffAuth();
+  const toast = useToast();
   const [leads, setLeads] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0, hasPrev: false, hasNext: false });
   const [page, setPage] = useState(1);
@@ -29,6 +32,36 @@ export default function SALeadDatabaseScreen({ navigation }) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [leadModal, setLeadModal] = useState(false);
+  const [editingLead, setEditingLead] = useState(null);
+  const [fName, setFName] = useState('');
+  const [fPhone, setFPhone] = useState('');
+  const [fCity, setFCity] = useState('');
+  const [fType, setFType] = useState('Home Loan');
+  const [fAmt, setFAmt] = useState('');
+  const [fRemarks, setFRemarks] = useState('');
+
+  const openAddLead = () => {
+    setEditingLead(null); setFName(''); setFPhone(''); setFCity(''); setFType('Home Loan'); setFAmt(''); setFRemarks('');
+    setLeadModal(true);
+  };
+  const openEditLead = (l) => {
+    setEditingLead(l); setFName(l.fullName || ''); setFPhone(l.phone || ''); setFCity(l.city || '');
+    setFType(l.loanType || 'General'); setFAmt(l.loanAmount ? String(l.loanAmount) : ''); setFRemarks(l.remarks || '');
+    setLeadModal(true);
+  };
+  const saveLead = async () => {
+    try {
+      const payload = { fullName: fName, phone: fPhone, city: fCity, loanType: fType, loanAmount: fAmt, remarks: fRemarks };
+      if (editingLead) await staffApi.updateLead(token, editingLead.id, payload);
+      else await staffApi.createLead(token, payload);
+      setLeadModal(false);
+      toast.show(editingLead ? 'Lead updated' : 'Lead created', 'success');
+      load();
+    } catch (err) {
+      toast.show(err.message, 'error');
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,9 +92,14 @@ export default function SALeadDatabaseScreen({ navigation }) {
     <ScreenShell hasTabBar>
       <BrandHeader
         rightSlot={
-          <TouchableOpacity style={styles.impBtn} onPress={() => navigation.navigate('SAExcelImport')}>
-            <Ionicons name="cloud-upload" size={18} color={colors.bluePrimary} />
-          </TouchableOpacity>
+          <View style={staffStyles.row}>
+            <TouchableOpacity style={styles.impBtn} onPress={openAddLead}>
+              <Ionicons name="add" size={20} color={colors.bluePrimary} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.impBtn} onPress={() => navigation.navigate('SAExcelImport')}>
+              <Ionicons name="cloud-upload" size={18} color={colors.bluePrimary} />
+            </TouchableOpacity>
+          </View>
         }
       />
 
@@ -127,6 +165,9 @@ export default function SALeadDatabaseScreen({ navigation }) {
                 <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint }]} onPress={() => navigation.navigate('SAIndividualAssign', { lead })}>
                   <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>{lead.assignedAdminId ? 'Reassign' : 'Assign'}</Text>
                 </TouchableOpacity>
+                <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#EEF2FF' }]} onPress={() => openEditLead(lead)}>
+                  <Text style={[staffStyles.actionTxt, { color: '#4338CA' }]}>Edit</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#F1F5F9' }]} onPress={() => navigation.navigate('AdminLeadDetails', { leadId: lead.id })}>
                   <Text style={[staffStyles.actionTxt, { color: colors.navy }]}>Details</Text>
                 </TouchableOpacity>
@@ -143,6 +184,32 @@ export default function SALeadDatabaseScreen({ navigation }) {
           <TouchableOpacity disabled={!pagination.hasNext} style={styles.pgBtn} onPress={() => setPage((p) => p + 1)}><Text style={styles.pgTxt}>Next</Text></TouchableOpacity>
         </View>
       )}
+
+      <Modal visible={leadModal} transparent animationType="slide" onRequestClose={() => setLeadModal(false)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>{editingLead ? `Edit Lead #${editingLead.id}` : 'Add Lead'}</Text>
+              <TouchableOpacity onPress={() => setLeadModal(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={staffStyles.label}>Customer Name *</Text>
+              <TextInput style={staffStyles.input} value={fName} onChangeText={setFName} placeholder="Full name" />
+              <Text style={staffStyles.label}>Mobile Number *</Text>
+              <TextInput style={staffStyles.input} value={fPhone} onChangeText={setFPhone} keyboardType="phone-pad" placeholder="10-digit mobile" />
+              <Text style={staffStyles.label}>City</Text>
+              <TextInput style={staffStyles.input} value={fCity} onChangeText={setFCity} placeholder="City" />
+              <Text style={staffStyles.label}>Loan Type</Text>
+              <TextInput style={staffStyles.input} value={fType} onChangeText={setFType} placeholder="Home Loan / Personal Loan" />
+              <Text style={staffStyles.label}>Loan Amount (₹)</Text>
+              <TextInput style={staffStyles.input} value={fAmt} onChangeText={setFAmt} keyboardType="numeric" placeholder="2500000" />
+              <Text style={staffStyles.label}>Remarks</Text>
+              <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={fRemarks} onChangeText={setFRemarks} placeholder="Notes…" />
+            </ScrollView>
+            <GradientButton title={editingLead ? 'Save Lead' : 'Create Lead'} onPress={saveLead} height={46} style={{ marginTop: 10 }} />
+          </View>
+        </View>
+      </Modal>
     </ScreenShell>
   );
 }

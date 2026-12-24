@@ -56,8 +56,8 @@ export default function SAExcelImportScreen({ navigation }) {
       if (pick.canceled || !pick.assets?.length) return;
       const asset = pick.assets[0];
       const low = String(asset.name || '').toLowerCase();
-      if (!low.endsWith('.xlsx') && !low.endsWith('.xls') && !low.endsWith('.csv')) {
-        Alert.alert('Unsupported File', 'Select an .xlsx, .xls, or .csv file.');
+      if (!low.endsWith('.xlsx') && !low.endsWith('.csv')) {
+        Alert.alert('Unsupported File', 'Select an .xlsx or .csv file. (Re-save legacy binary .xls as .xlsx first.)');
         return;
       }
       setBusy(true);

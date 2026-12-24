@@ -14,6 +14,7 @@ export function StaffAuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [user, setUser] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
   const [currentScreen, setCurrentScreen] = useState('Dashboard');
   const currentScreenRef = useRef('Dashboard');
 
@@ -97,11 +98,16 @@ export function StaffAuthProvider({ children }) {
 
     const sendHeartbeat = () => {
       if (AppState.currentState !== 'active') return;
-      staffApi.heartbeat(token, currentScreenRef.current).catch((err) => {
-        if (err.status === 401 || err.status === 403) {
-          clearSession();
-        }
-      });
+      staffApi
+        .heartbeat(token, currentScreenRef.current)
+        .then(() => setIsOffline(false))
+        .catch((err) => {
+          if (err.status === 401 || err.status === 403) {
+            clearSession();
+          } else {
+            setIsOffline(true);
+          }
+        });
     };
 
     sendHeartbeat();
@@ -164,6 +170,7 @@ export function StaffAuthProvider({ children }) {
         isSuperAdmin: user?.staffRole === 'SUPER_ADMIN',
         isAuthenticated: Boolean(token && user && user.staffRole),
         hydrated,
+        isOffline,
         currentScreen,
         trackScreen,
         login,

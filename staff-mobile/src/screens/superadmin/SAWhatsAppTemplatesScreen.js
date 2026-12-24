@@ -14,8 +14,9 @@ const CATEGORIES = ['First Introduction', 'Home Loan', 'Loan Against Property', 
 const VARIABLES = ['{{customer_name}}', '{{admin_name}}', '{{loan_type}}', '{{loan_amount}}', '{{company_name}}', '{{contact_number}}'];
 
 export default function SAWhatsAppTemplatesScreen({ navigation }) {
-  const { token } = useStaffAuth();
+  const { token, user } = useStaffAuth();
   const [templates, setTemplates] = useState([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -75,6 +76,27 @@ export default function SAWhatsAppTemplatesScreen({ navigation }) {
     setVersionsModal({ open: true, title: t.template_name, items: res.versions || [] });
   };
 
+  const archiveTpl = (t) => {
+    Alert.alert('Archive Template', `Archive "${t.template_name}"? It will be hidden from admins.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Archive', style: 'destructive', onPress: async () => { await staffApi.archiveWhatsAppTemplate(token, t.id); load(); } },
+    ]);
+  };
+
+  const renderedPreview = body
+    .replace(/\{\{\s*customer_name\s*\}\}/gi, 'Priya Sharma')
+    .replace(/\{\{\s*admin_name\s*\}\}/gi, user?.fullName || 'Team Member')
+    .replace(/\{\{\s*loan_type\s*\}\}/gi, loanType === 'All' ? 'Home Loan' : loanType)
+    .replace(/\{\{\s*loan_amount\s*\}\}/gi, '₹25,00,000')
+    .replace(/\{\{\s*company_name\s*\}\}/gi, 'Loan Solutions')
+    .replace(/\{\{\s*contact_number\s*\}\}/gi, user?.phone || '9876543210');
+
+  const filteredTemplates = templates.filter((t) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return `${t.template_name} ${t.category} ${t.message_body}`.toLowerCase().includes(q);
+  });
+
   return (
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
@@ -89,11 +111,19 @@ export default function SAWhatsAppTemplatesScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
+      <TextInput
+        style={[staffStyles.input, { marginTop: 8, marginBottom: 4 }]}
+        placeholder="Search template name, category or text…"
+        placeholderTextColor={colors.textPlaceholder}
+        value={search}
+        onChangeText={setSearch}
+      />
+
       {loading && templates.length === 0 ? (
         <LoadingState />
-      ) : templates.length === 0 ? (
-        <EmptyState icon="logo-whatsapp" title="No templates yet" />
-      ) : templates.map((t) => (
+      ) : filteredTemplates.length === 0 ? (
+        <EmptyState icon="logo-whatsapp" title="No templates match" />
+      ) : filteredTemplates.map((t) => (
         <View key={t.id} style={[staffStyles.listCard, { marginTop: 8 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flex: 1 }}>
@@ -112,6 +142,9 @@ export default function SAWhatsAppTemplatesScreen({ navigation }) {
             </TouchableOpacity>
             <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#F5F3FF' }]} onPress={() => openVersions(t)}>
               <Text style={[staffStyles.actionTxt, { color: '#6D28D9' }]}>Versions</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#FEE2E2' }]} onPress={() => archiveTpl(t)}>
+              <Text style={[staffStyles.actionTxt, { color: '#B91C1C' }]}>Archive</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -144,7 +177,9 @@ export default function SAWhatsAppTemplatesScreen({ navigation }) {
                 ))}
               </View>
               <Text style={staffStyles.label}>Message Body *</Text>
-              <TextInput style={[staffStyles.input, { height: 120, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={body} onChangeText={setBody} />
+              <TextInput style={[staffStyles.input, { height: 110, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={body} onChangeText={setBody} />
+              <Text style={staffStyles.label}>Live Preview</Text>
+              <Text style={styles.bodyPreview}>{renderedPreview}</Text>
             </ScrollView>
             <GradientButton title="Save Template" onPress={save} height={46} style={{ marginTop: 12 }} />
           </View>

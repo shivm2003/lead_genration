@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, Modal, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import GradientButton from '../../components/GradientButton';
+import { useToast } from '../../components/ToastProvider';
 import {
   KpiCard,
   SectionCard,
@@ -22,11 +24,16 @@ const DATE_RANGES = [
   { key: 'yesterday', label: 'Yesterday' },
   { key: '7d', label: 'Last 7 Days' },
   { key: '30d', label: 'Last 30 Days' },
+  { key: 'custom', label: 'Custom Range' },
 ];
 
 export default function SADashboardScreen({ navigation }) {
   const { token, user } = useStaffAuth();
+  const toast = useToast();
   const [range, setRange] = useState('30d');
+  const [customModal, setCustomModal] = useState(false);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [data, setData] = useState(null);
   const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,8 +41,9 @@ export default function SADashboardScreen({ navigation }) {
   const load = useCallback(async () => {
     if (!token) return;
     try {
+      const q = range === 'custom' && dateFrom && dateTo ? { range: 'custom', dateFrom, dateTo } : { range };
       const [an, act] = await Promise.all([
-        staffApi.getSuperAdminAnalytics(token, { range }),
+        staffApi.getSuperAdminAnalytics(token, q),
         staffApi.getActivityMonitor(token),
       ]);
       setData(an);
@@ -45,7 +53,7 @@ export default function SADashboardScreen({ navigation }) {
     } finally {
       setLoading(false);
     }
-  }, [token, range]);
+  }, [token, range, dateFrom, dateTo]);
 
   useEffect(() => {
     load();
@@ -68,6 +76,27 @@ export default function SADashboardScreen({ navigation }) {
     label: String(c.day || '').slice(5, 10),
     value: c.count,
     color: '#6D28D9',
+  }));
+  const allocBars = (data?.dailyAllocation || []).slice(-6).map((c) => ({
+    label: String(c.day || '').slice(5, 10),
+    value: c.count,
+    color: '#0284C7',
+  }));
+  const convBars = (data?.conversionTrend || []).slice(-6).map((c) => ({
+    label: String(c.day || '').slice(5, 10),
+    value: c.count,
+    color: '#16A34A',
+  }));
+  const fu = data?.followUpCompletion || { completed: 0, upcoming: 0, overdue: 0 };
+  const fuBars = [
+    { label: 'Done', value: fu.completed, color: '#16A34A' },
+    { label: 'Queue', value: fu.upcoming, color: colors.bluePrimary },
+    { label: 'Overdue', value: fu.overdue, color: '#DC2626' },
+  ];
+  const ageingBars = (data?.leadAgeing || []).map((a) => ({
+    label: a.label,
+    value: a.value,
+    color: a.label === '15+d' ? '#DC2626' : '#D97706',
   }));
 
   return (
@@ -97,7 +126,10 @@ export default function SADashboardScreen({ navigation }) {
             <TouchableOpacity
               key={r.key}
               style={[staffStyles.chip, range === r.key && staffStyles.chipActive]}
-              onPress={() => setRange(r.key)}
+              onPress={() => {
+                if (r.key === 'custom') setCustomModal(true);
+                else setRange(r.key);
+              }}
             >
               <Text style={[staffStyles.chipText, range === r.key && staffStyles.chipTextActive]}>{r.label}</Text>
             </TouchableOpacity>
@@ -136,6 +168,22 @@ export default function SADashboardScreen({ navigation }) {
 
           <SectionCard title="Daily Calls Initiated" subtitle="Selected date range">
             <SimpleBarChart data={callBars} color="#6D28D9" />
+          </SectionCard>
+
+          <SectionCard title="Daily Lead Allocation" subtitle="Assigned per day">
+            <SimpleBarChart data={allocBars} color="#0284C7" />
+          </SectionCard>
+
+          <SectionCard title="Conversion Trend" subtitle="Converted leads per day">
+            <SimpleBarChart data={convBars} color="#16A34A" />
+          </SectionCard>
+
+          <SectionCard title="Follow-Up Completion" subtitle="Completed vs upcoming vs overdue">
+            <SimpleBarChart data={fuBars} />
+          </SectionCard>
+
+          <SectionCard title="Active Lead Ageing" subtitle="Days since import on open leads">
+            <SimpleBarChart data={ageingBars} />
           </SectionCard>
 
           <SectionCard
@@ -180,6 +228,35 @@ export default function SADashboardScreen({ navigation }) {
           </View>
         </>
       )}
+
+      <Modal visible={customModal} transparent animationType="fade" onRequestClose={() => setCustomModal(false)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Custom Date Range</Text>
+              <TouchableOpacity onPress={() => setCustomModal(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={staffStyles.label}>From Date (YYYY-MM-DD)</Text>
+            <TextInput style={staffStyles.input} value={dateFrom} onChangeText={setDateFrom} placeholder="2026-12-01" />
+            <Text style={staffStyles.label}>To Date (YYYY-MM-DD)</Text>
+            <TextInput style={staffStyles.input} value={dateTo} onChangeText={setDateTo} placeholder="2026-12-25" />
+            <GradientButton
+              title="Apply Range"
+              height={44}
+              style={{ marginTop: 12 }}
+              onPress={() => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(dateFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+                  toast.show('Use YYYY-MM-DD format for both dates', 'error');
+                  return;
+                }
+                setRange('custom');
+                setCustomModal(false);
+                toast.show(`Filtered: ${dateFrom} to ${dateTo}`, 'success');
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
     </ScreenShell>
   );
 }

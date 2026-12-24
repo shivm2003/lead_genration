@@ -27,6 +27,22 @@ export default function SAAdminsScreen({ navigation }) {
 
   const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+  const [detailTarget, setDetailTarget] = useState(null);
+  const [detailData, setDetailData] = useState({ admin: null, logs: [] });
+
+  const openDetails = async (a) => {
+    setDetailTarget(a);
+    setDetailData({ admin: a, logs: [] });
+    try {
+      const [dRes, lRes] = await Promise.all([
+        staffApi.getAdminDetail(token, a.id),
+        staffApi.getAdminActivityLogs(token, a.id),
+      ]);
+      setDetailData({ admin: dRes.admin || a, logs: lRes.logs || [] });
+    } catch {
+      // keep existing
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -167,6 +183,10 @@ export default function SAAdminsScreen({ navigation }) {
                 <Ionicons name="create" size={13} color={colors.bluePrimary} />
                 <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>Edit</Text>
               </TouchableOpacity>
+              <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#ECFDF5' }]} onPress={() => openDetails(a)}>
+                <Ionicons name="stats-chart" size={13} color="#047857" />
+                <Text style={[staffStyles.actionTxt, { color: '#047857' }]}>Perf</Text>
+              </TouchableOpacity>
               <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#F5F3FF' }]} onPress={() => { setResetTarget(a); setNewPassword(''); }}>
                 <Ionicons name="key" size={13} color="#6D28D9" />
                 <Text style={[staffStyles.actionTxt, { color: '#6D28D9' }]}>Reset Pwd</Text>
@@ -227,6 +247,30 @@ export default function SAAdminsScreen({ navigation }) {
             <Text style={staffStyles.label}>New Password *</Text>
             <TextInput style={staffStyles.input} value={newPassword} onChangeText={setNewPassword} secureTextEntry placeholder="Minimum 8 characters" />
             <GradientButton title="Reset Password" onPress={handleResetPassword} height={46} style={{ marginTop: 14 }} />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Admin Performance & Activity Drill-Down */}
+      <Modal visible={Boolean(detailTarget)} transparent animationType="slide" onRequestClose={() => setDetailTarget(null)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>{detailData.admin?.fullName || 'Admin'}</Text>
+              <TouchableOpacity onPress={() => setDetailTarget(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={styles.meta}>
+              Assigned: {detailData.admin?.assignedLeads ?? 0} · Converted: {detailData.admin?.convertedLeads ?? 0} · Total Calls: {detailData.admin?.totalCalls ?? 0}
+            </Text>
+            <Text style={staffStyles.label}>Recent Activity Events</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {detailData.logs.length === 0 ? <Text style={styles.meta}>No activity events yet.</Text> : detailData.logs.slice(0, 30).map((l) => (
+                <View key={l.id} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.borderLight }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.navy }}>{l.event_type} · {l.screen_name || '—'}</Text>
+                  <Text style={styles.meta}>{formatIST(l.event_timestamp)}</Text>
+                </View>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
