@@ -68,21 +68,7 @@ export default function ProfileScreen({ navigation }) {
     ]);
   };
 
-  const isAdmin = user?.role === 'admin';
-
   const menuItems = [
-    ...(isAdmin
-      ? [
-          {
-            key: 'admin_calling',
-            icon: 'call',
-            title: 'Admin Calling Data',
-            sub: 'Upload Excel, follow-ups & lead marking',
-            isAdminHighlight: true,
-            onPress: () => navigation.navigate('AdminCalling'),
-          },
-        ]
-      : []),
     {
       key: 'enquiries',
       icon: 'document-text',
@@ -208,26 +194,15 @@ export default function ProfileScreen({ navigation }) {
         {menuItems.map((item) => (
           <TouchableOpacity
             key={item.key}
-            style={[styles.optionRow, item.isAdminHighlight && styles.adminOptionRow]}
+            style={styles.optionRow}
             activeOpacity={item.isToggle ? 1 : 0.78}
             onPress={item.isToggle ? undefined : item.onPress}
           >
-            <View style={[styles.optIconBox, item.isAdminHighlight && styles.adminIconBox]}>
-              <Ionicons
-                name={item.icon}
-                size={20}
-                color={item.isAdminHighlight ? colors.white : colors.bluePrimary}
-              />
+            <View style={styles.optIconBox}>
+              <Ionicons name={item.icon} size={20} color={colors.bluePrimary} />
             </View>
             <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.optTitle}>{item.title}</Text>
-                {item.isAdminHighlight && (
-                  <View style={styles.adminBadge}>
-                    <Text style={styles.adminBadgeText}>ADMIN</Text>
-                  </View>
-                )}
-              </View>
+              <Text style={styles.optTitle}>{item.title}</Text>
               <Text style={styles.optSub}>{item.sub}</Text>
             </View>
             {item.isToggle ? (
@@ -383,26 +358,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.blueTint,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  adminOptionRow: {
-    backgroundColor: '#EEF6FF',
-    borderColor: colors.bluePrimary,
-    borderWidth: 1.3,
-  },
-  adminIconBox: {
-    backgroundColor: colors.bluePrimary,
-  },
-  adminBadge: {
-    backgroundColor: colors.tealPrimary,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-  },
-  adminBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: colors.white,
-    letterSpacing: 0.5,
   },
   optTitle: { fontSize: 13.5, fontWeight: '800', color: colors.navy },
   optSub: { fontSize: 11, color: colors.textSecondary, marginTop: 1 },

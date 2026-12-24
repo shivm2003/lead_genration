@@ -54,7 +54,7 @@ async function seedAdminUser(pool, env = process.env) {
     `,
     [adminName, adminPhone, adminEmail, passwordHash]
   );
-  console.log(`[SeedAdmin] Admin user '${adminName}' (${adminPhone}) created`);
+  console.log(`[SeedAdmin] Super Admin user '${adminName}' (${adminPhone}) created`);
   return { seeded: true, created: true, id: inserted.rows[0].id };
 }
 
