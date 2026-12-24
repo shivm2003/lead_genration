@@ -24,11 +24,15 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "apiUrl": "https://lead-genration-1.onrender.com"
+      "apiUrl": "https://lead-genration-1.onrender.com",
+      "eas": {
+        "projectId": "bd456fd4-6134-4fc5-964f-61cd45f97517"
+      }
     },
     "plugins": [
       "expo-secure-store",
       "expo-sharing"
-    ]
+    ],
+    "owner": "shivms-organization"
   }
 }

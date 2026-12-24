@@ -69,3 +69,4 @@ const styles = StyleSheet.create({
   },
   txt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
 });
+
