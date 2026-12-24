@@ -78,6 +78,8 @@ function sanitizeUser(row) {
     companyName: row.company_name || '',
     designation: row.designation || '',
     verified: Boolean(row.is_verified),
+    isActive: row.is_active !== false,
+    lastActiveAt: row.last_active_at || null,
     notificationsEnabled: row.notifications_enabled !== false,
     createdAt: row.created_at
   };
@@ -143,6 +145,40 @@ function requireCallingAdminAuth(req, res, next) {
   next();
 }
 
+// Checks user is still active in DB and throttles last_active_at updates (max 1 write / 60s)
+function createMobileActivityGuard(pool) {
+  return async (req, res, next) => {
+    try {
+      const userId = req.mobileUser?.id;
+      if (!userId) return next();
+
+      const result = await pool.query(
+        `SELECT is_active, last_active_at FROM loan_solutions_users WHERE id = $1 LIMIT 1;`,
+        [userId]
+      );
+      if (result.rowCount === 0) {
+        return res.status(401).json({ error: 'Account not found. Please sign in again.' });
+      }
+      const row = result.rows[0];
+      if (row.is_active === false) {
+        return res.status(403).json({ error: 'Your account has been deactivated. Please contact support.' });
+      }
+
+      const lastTs = row.last_active_at ? new Date(row.last_active_at).getTime() : 0;
+      if (!lastTs || Date.now() - lastTs > 60 * 1000) {
+        await pool.query(
+          `UPDATE loan_solutions_users SET last_active_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+          [userId]
+        );
+      }
+      next();
+    } catch (err) {
+      console.error('[MobileAuth] Activity guard error:', err.message);
+      res.status(500).json({ error: 'Unable to verify account status.' });
+    }
+  };
+}
+
 // Lightweight in-memory rate limiter for auth routes
 function createSimpleRateLimiter({ maxRequests = 15, windowMs = 10 * 60 * 1000 } = {}) {
   const hits = new Map();
@@ -182,6 +218,7 @@ module.exports = {
   sanitizeUser,
   requireMobileAuth,
   requireCallingAdminAuth,
+  createMobileActivityGuard,
   createSimpleRateLimiter
 };
 

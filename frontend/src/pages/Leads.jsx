@@ -13,6 +13,7 @@ import LeadPagination from '../components/LeadPagination';
 import LeadDrawer from '../components/LeadDrawer';
 import LeadExportModal from '../components/LeadExportModal';
 import CallingDataPanel from '../components/CallingDataPanel';
+import AppUsersPanel from '../components/AppUsersPanel';
 import './Leads.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
@@ -665,7 +666,13 @@ function Leads() {
         <header className="leads-header">
           <div>
             <span className="leads-eyebrow">Loan CRM · Remarks · Follow-Ups · Export</span>
-            <h1>{activeMainTab === 'calling' ? 'Calling Data (Excel)' : 'Web Leads'}</h1>
+            <h1>
+              {activeMainTab === 'calling'
+                ? 'Calling Data (Excel)'
+                : activeMainTab === 'users'
+                  ? 'App Users'
+                  : 'Web Leads'}
+            </h1>
           </div>
           <div className="leads-header-actions">
             {activeMainTab === 'leads' && (
@@ -700,6 +707,13 @@ function Leads() {
           >
             📞 Calling Data (Excel)
           </button>
+          <button
+            type="button"
+            className={`leads-main-tab ${activeMainTab === 'users' ? 'is-active' : ''}`}
+            onClick={() => setActiveMainTab('users')}
+          >
+            👥 App Users
+          </button>
         </nav>
 
         {activeMainTab === 'calling' ? (
@@ -714,6 +728,13 @@ function Leads() {
               setSearchInput(String(leadId));
               setDebouncedSearch(String(leadId));
             }}
+          />
+        ) : activeMainTab === 'users' ? (
+          <AppUsersPanel
+            apiUrl={API_URL}
+            token={token}
+            onUnauthorized={handleSignOut}
+            showToast={showToast}
           />
         ) : (
           <>

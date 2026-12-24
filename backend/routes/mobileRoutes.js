@@ -10,8 +10,14 @@ const {
   signMobileToken,
   sanitizeUser,
   requireMobileAuth,
+  requireCallingAdminAuth,
+  createMobileActivityGuard,
   createSimpleRateLimiter
 } = require('../middleware/mobileAuth');
+const {
+  parsePaginationParams,
+  buildPaginationMeta
+} = require('../services/leadQueries');
 const {
   formatRefNo,
   formatDateTimePartsIST,
@@ -25,7 +31,7 @@ const { sendTelegramMessage } = require('../services/telegram');
 const { escapeHtml } = require('../services/leadTemplates');
 
 const USER_SELECT_COLS = `
-  id, full_name, phone, email, role, dob, gender, marital_status, nationality,
+  id, full_name, phone, email, role, is_active, last_active_at, dob, gender, marital_status, nationality,
   employment_type, monthly_income, company_name, designation,
   is_verified, notifications_enabled, created_at
 `;
@@ -60,8 +66,8 @@ function createMobileRouter(pool) {
       const passwordHash = hashPassword(password);
       const inserted = await pool.query(
         `
-          INSERT INTO loan_solutions_users (full_name, phone, email, password_hash)
-          VALUES ($1, $2, $3, $4)
+          INSERT INTO loan_solutions_users (full_name, phone, email, password_hash, is_active, last_active_at)
+          VALUES ($1, $2, $3, $4, TRUE, CURRENT_TIMESTAMP)
           RETURNING ${USER_SELECT_COLS};
         `,
         [fullName, phone, email, passwordHash]
@@ -101,7 +107,15 @@ function createMobileRouter(pool) {
         return res.status(401).json({ error: 'Invalid mobile number or password.' });
       }
 
-      const userRow = result.rows[0];
+      if (result.rows[0].is_active === false) {
+        return res.status(403).json({ error: 'Your account has been deactivated. Please contact support.' });
+      }
+
+      const touchRes = await pool.query(
+        `UPDATE loan_solutions_users SET last_active_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${USER_SELECT_COLS};`,
+        [result.rows[0].id]
+      );
+      const userRow = touchRes.rows[0] || result.rows[0];
       const token = signMobileToken(userRow);
       res.json({
         success: true,
@@ -234,6 +248,102 @@ function createMobileRouter(pool) {
     } catch (error) {
       console.error('[MobileAuth] Reset password error:', error.message);
       res.status(500).json({ error: 'Unable to reset password right now.' });
+    }
+  });
+
+  // Enforce active status & refresh last_active_at on every /api/mobile/* call
+  router.use('/mobile', requireMobileAuth, createMobileActivityGuard(pool));
+
+  // GET /api/admin/users (App Users list with last active timestamp & active/deactivated status)
+  router.get('/admin/users', requireCallingAdminAuth, async (req, res) => {
+    try {
+      const { page, pageSize } = parsePaginationParams(req.query);
+      const search = String(req.query.search ?? '').trim();
+      const status = String(req.query.status ?? '').trim().toLowerCase();
+
+      const conditions = [];
+      const params = [];
+      if (search) {
+        params.push(`%${search}%`);
+        conditions.push(`(full_name ILIKE $${params.length} OR phone ILIKE $${params.length} OR email ILIKE $${params.length})`);
+      }
+      if (status === 'active') conditions.push('is_active = TRUE');
+      else if (status === 'inactive' || status === 'deactivated') conditions.push('is_active = FALSE');
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const [countRes, statsRes] = await Promise.all([
+        pool.query(`SELECT COUNT(*)::int AS total FROM loan_solutions_users ${whereClause};`, params),
+        pool.query(`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE is_active = TRUE)::int AS active,
+            COUNT(*) FILTER (WHERE is_active = FALSE)::int AS inactive
+          FROM loan_solutions_users;
+        `)
+      ]);
+
+      const total = countRes.rows[0]?.total ?? 0;
+      const pagination = buildPaginationMeta(page, pageSize, total);
+      const offset = (pagination.page - 1) * pagination.pageSize;
+
+      const listRes = await pool.query(
+        `
+          SELECT ${USER_SELECT_COLS}, updated_at
+          FROM loan_solutions_users
+          ${whereClause}
+          ORDER BY last_active_at DESC NULLS LAST, created_at DESC, id DESC
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2};
+        `,
+        [...params, pagination.pageSize, offset]
+      );
+
+      res.json({
+        users: listRes.rows.map((r) => ({ ...sanitizeUser(r), updatedAt: r.updated_at })),
+        stats: statsRes.rows[0] || { total: 0, active: 0, inactive: 0 },
+        pagination
+      });
+    } catch (error) {
+      console.error('[AdminUsers] List error:', error.message);
+      res.status(500).json({ error: 'Failed to load app users.' });
+    }
+  });
+
+  // PATCH /api/admin/users/:id/status (Activate or Deactivate app user)
+  router.patch('/admin/users/:id/status', requireCallingAdminAuth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
+      if (typeof req.body?.isActive !== 'boolean') {
+        return res.status(400).json({ error: 'isActive boolean is required.' });
+      }
+      const isActive = req.body.isActive;
+
+      const existing = await pool.query(
+        `SELECT id, phone, role FROM loan_solutions_users WHERE id = $1 LIMIT 1;`,
+        [id]
+      );
+      if (existing.rowCount === 0) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      const primaryAdminPhone = normalizeMobilePhone(process.env.MOBILE_ADMIN_PHONE || '9198496753');
+      if (!isActive && (Number(req.callingAdmin?.id) === id || existing.rows[0].phone === primaryAdminPhone)) {
+        return res.status(400).json({ error: 'Primary admin account cannot be deactivated.' });
+      }
+
+      const updated = await pool.query(
+        `UPDATE loan_solutions_users SET is_active = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${USER_SELECT_COLS}, updated_at;`,
+        [id, isActive]
+      );
+      res.json({
+        success: true,
+        user: { ...sanitizeUser(updated.rows[0]), updatedAt: updated.rows[0].updated_at }
+      });
+    } catch (error) {
+      console.error('[AdminUsers] Status error:', error.message);
+      res.status(500).json({ error: 'Failed to update user status.' });
     }
   });
 

@@ -97,12 +97,16 @@ const initializeDatabase = async () => {
       is_verified BOOLEAN NOT NULL DEFAULT TRUE,
       notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       role VARCHAR(20) NOT NULL DEFAULT 'user',
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      last_active_at TIMESTAMP,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
     ALTER TABLE loan_solutions_users
-    ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user';
+    ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user',
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP;
 
     ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
@@ -257,6 +261,9 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_apps_user
       ON loan_solutions_applications (user_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_users_active
+      ON loan_solutions_users (is_active, last_active_at DESC);
 
     CREATE INDEX IF NOT EXISTS idx_ls_resets_phone
       ON loan_solutions_password_resets (phone, created_at DESC);

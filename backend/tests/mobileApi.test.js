@@ -7,7 +7,9 @@ const {
   hashPassword,
   verifyPassword,
   hashResetCode,
-  signMobileToken
+  signMobileToken,
+  sanitizeUser,
+  createMobileActivityGuard
 } = require('../middleware/mobileAuth');
 const { verifyToken } = require('../middleware/adminAuth');
 const {
@@ -78,4 +80,62 @@ test('buildTrackingPayload maps pipeline statuses accurately', () => {
   assert.equal(getMobileStatusBadge('disbursed').label, 'Disbursed');
   assert.equal(getMobileStatusBadge('approved').key, 'approved');
   assert.equal(getMobileStatusBadge('rejected').key, 'rejected');
+});
+
+test('sanitizeUser and activity guard handle is_active and last_active_at cleanly', async () => {
+  const ts = '2026-12-24T18:00:00.000Z';
+  const s = sanitizeUser({ id: 5, full_name: 'Asha', phone: '9876543210', email: 'a@b.com', is_active: false, last_active_at: ts });
+  assert.equal(s.isActive, false);
+  assert.equal(s.lastActiveAt, ts);
+
+  const makeRes = () => {
+    const out = { statusCode: 200, body: null };
+    out.status = (c) => { out.statusCode = c; return out; };
+    out.json = (b) => { out.body = b; return out; };
+    return out;
+  };
+
+  // Deactivated user blocked with 403
+  const guardInactive = createMobileActivityGuard({
+    query: async () => ({ rowCount: 1, rows: [{ is_active: false, last_active_at: ts }] })
+  });
+  const res403 = makeRes();
+  let called = false;
+  await guardInactive({ mobileUser: { id: 5 } }, res403, () => { called = true; });
+  assert.equal(called, false);
+  assert.equal(res403.statusCode, 403);
+
+  // Active user with stale timestamp updates last_active_at
+  const writes = [];
+  const guardStale = createMobileActivityGuard({
+    query: async (sql) => {
+      if (/SELECT/i.test(sql)) {
+        return { rowCount: 1, rows: [{ is_active: true, last_active_at: new Date(Date.now() - 120000).toISOString() }] };
+      }
+      writes.push(sql);
+      return { rowCount: 1, rows: [] };
+    }
+  });
+  const resOk = makeRes();
+  let okCalled = false;
+  await guardStale({ mobileUser: { id: 5 } }, resOk, () => { okCalled = true; });
+  assert.equal(okCalled, true);
+  assert.equal(writes.length, 1);
+  assert.match(writes[0], /UPDATE loan_solutions_users SET last_active_at/);
+
+  // Active user with recent timestamp (<60s) skips extra DB write
+  const recentWrites = [];
+  const guardRecent = createMobileActivityGuard({
+    query: async (sql) => {
+      if (/SELECT/i.test(sql)) {
+        return { rowCount: 1, rows: [{ is_active: true, last_active_at: new Date().toISOString() }] };
+      }
+      recentWrites.push(sql);
+      return { rowCount: 1, rows: [] };
+    }
+  });
+  let recentCalled = false;
+  await guardRecent({ mobileUser: { id: 5 } }, makeRes(), () => { recentCalled = true; });
+  assert.equal(recentCalled, true);
+  assert.equal(recentWrites.length, 0);
 });

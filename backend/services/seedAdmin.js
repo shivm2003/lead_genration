@@ -34,6 +34,7 @@ async function seedAdminUser(pool, env = process.env) {
             password_hash = $5,
             role = 'admin',
             is_verified = TRUE,
+            is_active = TRUE,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1;
       `,
