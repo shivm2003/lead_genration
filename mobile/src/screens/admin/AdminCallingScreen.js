@@ -1101,3 +1101,4 @@ const styles = StyleSheet.create({
   noteContent: { fontSize: 12, color: colors.navy, lineHeight: 16 },
   noteMeta: { fontSize: 10, color: colors.textMuted, marginTop: 3 },
 });
+
