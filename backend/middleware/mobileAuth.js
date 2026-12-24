@@ -47,8 +47,13 @@ function getSigningSecret(env = process.env) {
   return String(env.JWT_SECRET ?? '').trim();
 }
 
+function isLegacyOrSuperAdmin(role) {
+  const r = String(role || '').toLowerCase();
+  return r === 'admin' || r === 'super_admin';
+}
+
 function signMobileToken(user, secret = getSigningSecret()) {
-  const isAdmin = String(user.role || '').toLowerCase() === 'admin';
+  const isAdmin = isLegacyOrSuperAdmin(user.role);
   return signToken(
     {
       role: isAdmin ? 'mobile_admin' : 'mobile_user',
@@ -63,12 +68,15 @@ function signMobileToken(user, secret = getSigningSecret()) {
 
 function sanitizeUser(row) {
   if (!row) return null;
+  const r = String(row.role || '').toLowerCase();
   return {
     id: row.id,
     fullName: row.full_name,
     phone: row.phone,
     email: row.email,
-    role: row.role === 'admin' ? 'admin' : 'user',
+    role: r === 'admin' || r === 'super_admin' ? 'admin' : r === 'staff_admin' ? 'staff_admin' : 'user',
+    staffRole: r === 'admin' || r === 'super_admin' ? 'SUPER_ADMIN' : r === 'staff_admin' ? 'ADMIN' : null,
+    employeeId: row.employee_id || null,
     dob: row.dob || '',
     gender: row.gender || '',
     maritalStatus: row.marital_status || '',

@@ -106,7 +106,13 @@ const initializeDatabase = async () => {
     ALTER TABLE loan_solutions_users
     ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user',
     ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP;
+    ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS employee_id VARCHAR(40),
+    ADD COLUMN IF NOT EXISTS joining_date DATE,
+    ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS last_logout_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS current_screen VARCHAR(120),
+    ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER;
 
     ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
@@ -202,6 +208,198 @@ const initializeDatabase = async () => {
       created_by VARCHAR(100) DEFAULT 'Shivam Mishra',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+
+    -- Staff App Extensions on existing calling tables (zero collision with EverythingRental)
+    ALTER TABLE loan_solutions_calling_batches
+    ADD COLUMN IF NOT EXISTS valid_rows INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS invalid_rows INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS failed_rows INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS import_status VARCHAR(30) NOT NULL DEFAULT 'completed',
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS uploaded_by_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
+
+    ALTER TABLE loan_solutions_calling_data
+    ADD COLUMN IF NOT EXISTS alternate_mobile VARCHAR(20),
+    ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS state VARCHAR(120),
+    ADD COLUMN IF NOT EXISTS employment_type VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS company_name VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS existing_loan VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS source VARCHAR(100) DEFAULT 'excel',
+    ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb,
+    ADD COLUMN IF NOT EXISTS assigned_admin_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN NOT NULL DEFAULT FALSE;
+
+    -- Staff App Sessions (login/logout, heartbeat, screen monitoring, revocation)
+    CREATE TABLE IF NOT EXISTS loan_solutions_admin_sessions (
+      id SERIAL PRIMARY KEY,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      session_token_hash TEXT NOT NULL,
+      refresh_token_hash TEXT,
+      device_id VARCHAR(120),
+      device_info VARCHAR(255),
+      login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      logout_at TIMESTAMP,
+      last_heartbeat_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_active_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      current_screen VARCHAR(120) DEFAULT 'Dashboard',
+      session_status VARCHAR(30) NOT NULL DEFAULT 'active',
+      expires_at TIMESTAMP NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_admin_activity_logs (
+      id SERIAL PRIMARY KEY,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      session_id INTEGER REFERENCES loan_solutions_admin_sessions(id) ON DELETE SET NULL,
+      event_type VARCHAR(40) NOT NULL,
+      screen_name VARCHAR(120),
+      metadata JSONB DEFAULT '{}'::jsonb,
+      event_timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_lead_assignments (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      previous_admin_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      assigned_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      assignment_type VARCHAR(30) NOT NULL DEFAULT 'manual',
+      assignment_status VARCHAR(20) NOT NULL DEFAULT 'active',
+      assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      unassigned_at TIMESTAMP,
+      reassignment_reason TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_lead_import_errors (
+      id SERIAL PRIMARY KEY,
+      batch_id INTEGER NOT NULL REFERENCES loan_solutions_calling_batches(id) ON DELETE CASCADE,
+      row_number INTEGER NOT NULL,
+      column_name VARCHAR(100),
+      error_message TEXT NOT NULL,
+      original_value TEXT,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_call_events (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      session_id INTEGER REFERENCES loan_solutions_admin_sessions(id) ON DELETE SET NULL,
+      mobile_number VARCHAR(20) NOT NULL,
+      call_initiated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      call_outcome VARCHAR(40),
+      outcome_notes TEXT,
+      outcome_recorded_at TIMESTAMP,
+      idempotency_key VARCHAR(120) UNIQUE,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_whatsapp_templates (
+      id SERIAL PRIMARY KEY,
+      template_name VARCHAR(150) NOT NULL,
+      category VARCHAR(80) NOT NULL,
+      loan_type VARCHAR(100) DEFAULT 'All',
+      message_body TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_whatsapp_template_versions (
+      id SERIAL PRIMARY KEY,
+      template_id INTEGER NOT NULL REFERENCES loan_solutions_whatsapp_templates(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      template_name VARCHAR(150) NOT NULL,
+      category VARCHAR(80) NOT NULL,
+      loan_type VARCHAR(100),
+      message_body TEXT NOT NULL,
+      edited_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_whatsapp_logs (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      template_id INTEGER REFERENCES loan_solutions_whatsapp_templates(id) ON DELETE SET NULL,
+      template_version INTEGER,
+      message_snapshot TEXT NOT NULL,
+      launch_status VARCHAR(40) NOT NULL DEFAULT 'OPENED_WHATSAPP',
+      launched_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_lead_followups (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      scheduled_at TIMESTAMP NOT NULL,
+      scheduled_date VARCHAR(20) NOT NULL,
+      scheduled_time VARCHAR(20) NOT NULL,
+      followup_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      notes TEXT,
+      completed_at TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_lead_status_history (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      changed_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      previous_status VARCHAR(40),
+      new_status VARCHAR(40) NOT NULL,
+      reason TEXT,
+      changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_system_audit_logs (
+      id SERIAL PRIMARY KEY,
+      actor_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      actor_role VARCHAR(30),
+      action VARCHAR(80) NOT NULL,
+      entity_type VARCHAR(60) NOT NULL,
+      entity_id VARCHAR(60),
+      old_values JSONB,
+      new_values JSONB,
+      ip_address VARCHAR(80),
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_assignment_settings (
+      id INTEGER PRIMARY KEY,
+      algorithm VARCHAR(30) NOT NULL DEFAULT 'workload',
+      maximum_leads_per_admin INTEGER NOT NULL DEFAULT 500,
+      auto_assignment_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      eligible_admin_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      excluded_admin_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      round_robin_cursor INTEGER NOT NULL DEFAULT 0,
+      heartbeat_interval_sec INTEGER NOT NULL DEFAULT 30,
+      inactive_threshold_sec INTEGER NOT NULL DEFAULT 90,
+      updated_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    INSERT INTO loan_solutions_assignment_settings (id) VALUES (1)
+    ON CONFLICT (id) DO NOTHING;
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_staff_notifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      title VARCHAR(180) NOT NULL,
+      body TEXT NOT NULL,
+      type VARCHAR(40) NOT NULL DEFAULT 'info',
+      entity_id VARCHAR(60),
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `;
 
   const notesTableText = `
@@ -288,6 +486,47 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_calling_notes_cid
       ON loan_solutions_calling_notes (calling_id, created_at DESC);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ls_users_employee_id
+      ON loan_solutions_users (employee_id)
+      WHERE employee_id IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_assigned_admin
+      ON loan_solutions_calling_data (assigned_admin_id, status)
+      WHERE is_archived = FALSE;
+
+    CREATE INDEX IF NOT EXISTS idx_ls_sessions_admin_status
+      ON loan_solutions_admin_sessions (admin_id, session_status, last_heartbeat_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_activity_admin_ts
+      ON loan_solutions_admin_activity_logs (admin_id, event_timestamp DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_assign_lead_ts
+      ON loan_solutions_lead_assignments (lead_id, assigned_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_assign_admin_status
+      ON loan_solutions_lead_assignments (admin_id, assignment_status);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_call_events_admin_ts
+      ON loan_solutions_call_events (admin_id, call_initiated_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_call_events_lead_ts
+      ON loan_solutions_call_events (lead_id, call_initiated_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_wa_logs_lead_ts
+      ON loan_solutions_whatsapp_logs (lead_id, launched_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_followups_admin_status
+      ON loan_solutions_lead_followups (admin_id, followup_status, scheduled_at ASC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_status_hist_lead
+      ON loan_solutions_lead_status_history (lead_id, changed_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_audit_created
+      ON loan_solutions_system_audit_logs (created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_staff_notif_user
+      ON loan_solutions_staff_notifications (user_id, is_read, created_at DESC);
   `;
 
   try {

@@ -32,7 +32,9 @@ async function seedAdminUser(pool, env = process.env) {
             phone = $3,
             email = $4,
             password_hash = $5,
-            role = 'admin',
+            role = 'super_admin',
+            employee_id = COALESCE(employee_id, 'SA-001'),
+            joining_date = COALESCE(joining_date, CURRENT_DATE),
             is_verified = TRUE,
             is_active = TRUE,
             updated_at = CURRENT_TIMESTAMP
@@ -40,14 +42,14 @@ async function seedAdminUser(pool, env = process.env) {
       `,
       [id, adminName, adminPhone, adminEmail, passwordHash]
     );
-    console.log(`[SeedAdmin] Admin user '${adminName}' (${adminPhone}) synced from .env`);
+    console.log(`[SeedAdmin] Super Admin user '${adminName}' (${adminPhone}) synced from .env`);
     return { seeded: true, updated: true, id };
   }
 
   const inserted = await pool.query(
     `
-      INSERT INTO loan_solutions_users (full_name, phone, email, password_hash, role, is_verified)
-      VALUES ($1, $2, $3, $4, 'admin', TRUE)
+      INSERT INTO loan_solutions_users (full_name, phone, email, password_hash, role, employee_id, joining_date, is_verified, is_active)
+      VALUES ($1, $2, $3, $4, 'super_admin', 'SA-001', CURRENT_DATE, TRUE, TRUE)
       RETURNING id;
     `,
     [adminName, adminPhone, adminEmail, passwordHash]

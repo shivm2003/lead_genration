@@ -1,0 +1,684 @@
+const express = require('express');
+const ExcelJS = require('exceljs');
+const { normalizeMobilePhone } = require('../middleware/mobileAuth');
+const {
+  emitStaffEvent,
+  sanitizeCallEventForAdmin,
+  getClientIp,
+  requireStaffAuth,
+  requireSuperAdmin,
+  writeAuditLog,
+  renderWhatsAppTemplate
+} = require('../services/staffAuth');
+const { sanitizeCsvCell } = require('../services/leadExport');
+const { formatTimestampIST } = require('../services/leadTemplates');
+
+const CALL_OUTCOMES = new Set([
+  'CONNECTED',
+  'NOT_ANSWERED',
+  'BUSY',
+  'SWITCHED_OFF',
+  'INVALID_NUMBER',
+  'CALL_BACK_REQUIRED',
+  'CUSTOMER_INTERESTED',
+  'CUSTOMER_NOT_INTERESTED'
+]);
+
+const DEFAULT_WA_TEMPLATES = [
+  {
+    name: 'First Introduction',
+    category: 'First Introduction',
+    loanType: 'All',
+    body: 'Hello {{customer_name}},\n\nGreetings from {{company_name}}! We are here to assist you with your {{loan_type}} requirements.\n\nFor quick assistance, please contact {{admin_name}} ({{contact_number}}).\n\nThank you,\nLoan Solutions'
+  },
+  {
+    name: 'Home Loan Options',
+    category: 'Home Loan',
+    loanType: 'Home Loan',
+    body: 'Hello {{customer_name}},\n\nThank you for your interest in a Home Loan of {{loan_amount}}. Our team at {{company_name}} partners with leading banks to offer competitive interest rates.\n\nReply here to check eligibility.\nRegards, {{admin_name}}'
+  },
+  {
+    name: 'Follow-Up Reminder',
+    category: 'Follow-up',
+    loanType: 'All',
+    body: 'Hello {{customer_name}},\n\nThis is a friendly follow-up from {{company_name}} regarding your {{loan_type}} enquiry. Please let us know a convenient time to connect.\n\nRegards, {{admin_name}}'
+  },
+  {
+    name: 'Document Checklist',
+    category: 'Document Reminder',
+    loanType: 'All',
+    body: 'Hello {{customer_name}},\n\nTo proceed with your {{loan_type}} application, kindly keep ready: PAN, Aadhaar, last 3 months salary slips / ITR, and 6 months bank statement.\n\nContact {{admin_name}} for support.\nThank you, {{company_name}}'
+  }
+];
+
+async function seedDefaultWhatsAppTemplates(pool) {
+  const cnt = await pool.query(`SELECT COUNT(*)::int AS c FROM loan_solutions_whatsapp_templates;`);
+  if ((cnt.rows[0]?.c || 0) > 0) return;
+  for (const t of DEFAULT_WA_TEMPLATES) {
+    const ins = await pool.query(
+      `
+        INSERT INTO loan_solutions_whatsapp_templates (template_name, category, loan_type, message_body, version, is_active)
+        VALUES ($1, $2, $3, $4, 1, TRUE) RETURNING id;
+      `,
+      [t.name, t.category, t.loanType, t.body]
+    );
+    await pool.query(
+      `
+        INSERT INTO loan_solutions_whatsapp_template_versions (template_id, version, template_name, category, loan_type, message_body)
+        VALUES ($1, 1, $2, $3, $4, $5);
+      `,
+      [ins.rows[0].id, t.name, t.category, t.loanType, t.body]
+    );
+  }
+}
+
+function getDateRangeFilter(query = {}) {
+  const preset = String(query.range || '30d').toLowerCase();
+  const nowIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const addDays = (base, delta) => {
+    const d = new Date(`${base}T00:00:00+05:30`);
+    d.setDate(d.getDate() + delta);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+  };
+  if (preset === 'today') return { from: nowIst, to: nowIst };
+  if (preset === 'yesterday') { const y = addDays(nowIst, -1); return { from: y, to: y }; }
+  if (preset === '7d') return { from: addDays(nowIst, -6), to: nowIst };
+  if (preset === 'custom' && query.dateFrom && query.dateTo) {
+    return { from: String(query.dateFrom).slice(0, 10), to: String(query.dateTo).slice(0, 10) };
+  }
+  return { from: addDays(nowIst, -29), to: nowIst };
+}
+
+function createStaffOpsRouter(pool) {
+  const router = express.Router();
+  const auth = requireStaffAuth(pool);
+
+  // ═══════════════════ CALLING & AUDIT LOGS ═══════════════════
+  router.post('/calls/initiate', auth, async (req, res) => {
+    try {
+      const leadId = Number.parseInt(req.body?.leadId, 10);
+      const idempotencyKey = String(req.body?.idempotencyKey || '').trim().slice(0, 120) || null;
+      if (!Number.isFinite(leadId)) return res.status(400).json({ error: 'Valid leadId is required.' });
+
+      const leadRes = await pool.query(`SELECT id, phone, full_name, assigned_admin_id, do_not_contact, status FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [leadId]);
+      if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      const lead = leadRes.rows[0];
+      if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(lead.assigned_admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'Not authorized to call this lead.' });
+      }
+      if (lead.do_not_contact || String(lead.status || '').toLowerCase() === 'do_not_contact') {
+        return res.status(403).json({ error: 'Customer is marked Do Not Contact.' });
+      }
+
+      const phone = normalizeMobilePhone(lead.phone);
+      if (phone.length !== 10) return res.status(400).json({ error: 'Invalid customer mobile number.' });
+
+      if (idempotencyKey) {
+        const dup = await pool.query(`SELECT id, mobile_number FROM loan_solutions_call_events WHERE idempotency_key = $1 LIMIT 1;`, [idempotencyKey]);
+        if (dup.rowCount > 0) {
+          return res.json({
+            success: true,
+            callEventId: dup.rows[0].id,
+            dialUrl: `tel:+91${dup.rows[0].mobile_number}`,
+            deduplicated: true
+          });
+        }
+      }
+
+      // Server-side UTC timestamp recorded automatically via DEFAULT CURRENT_TIMESTAMP
+      const ins = await pool.query(
+        `
+          INSERT INTO loan_solutions_call_events (lead_id, admin_id, session_id, mobile_number, idempotency_key)
+          VALUES ($1, $2, $3, $4, $5)
+          RETURNING id;
+        `,
+        [leadId, req.staff.userId, req.staff.sessionId, phone, idempotencyKey]
+      );
+      const callEventId = ins.rows[0].id;
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'CALL_INITIATED',
+        entityType: 'call_event',
+        entityId: String(callEventId),
+        newValues: { leadId, note: 'Dialler launch only (not verified call connection)' },
+        ipAddress: getClientIp(req)
+      });
+      emitStaffEvent('call', { adminId: req.staff.userId, leadId, callEventId });
+
+      // CRITICAL: Do NOT return internal audit timestamp to ADMIN!
+      res.status(201).json({
+        success: true,
+        callEventId,
+        dialUrl: `tel:+91${phone}`,
+        customerName: lead.full_name,
+        status: 'CALL_INITIATED'
+      });
+    } catch (err) {
+      console.error('[StaffCalls] Initiate error:', err.message);
+      res.status(500).json({ error: 'Unable to initiate call event.' });
+    }
+  });
+
+  router.post('/calls/:id/outcome', auth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      const outcome = String(req.body?.outcome || '').trim().toUpperCase();
+      const notes = String(req.body?.notes || '').trim().slice(0, 1500);
+      if (!Number.isFinite(id) || !CALL_OUTCOMES.has(outcome)) {
+        return res.status(400).json({ error: 'Valid call event ID and outcome are required.' });
+      }
+      const evRes = await pool.query(`SELECT id, admin_id, lead_id FROM loan_solutions_call_events WHERE id = $1 LIMIT 1;`, [id]);
+      if (evRes.rowCount === 0) return res.status(404).json({ error: 'Call event not found.' });
+      if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(evRes.rows[0].admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'Not authorized to update this call event.' });
+      }
+
+      const upd = await pool.query(
+        `UPDATE loan_solutions_call_events SET call_outcome = $2, outcome_notes = $3, outcome_recorded_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, lead_id, call_outcome, outcome_notes, outcome_recorded_at;`,
+        [id, outcome, notes]
+      );
+      if (notes) {
+        await pool.query(
+          `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'call_outcome', $2, $3);`,
+          [evRes.rows[0].lead_id, `Call Outcome (${outcome.replace(/_/g, ' ')}): ${notes}`, req.staff.name]
+        );
+      }
+      res.json({ success: true, call: upd.rows[0] });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to save call outcome.' });
+    }
+  });
+
+  // ADMIN personal call history — internal audit timestamp STRICTLY redacted!
+  router.get('/calls/my-history', auth, async (req, res) => {
+    const r = await pool.query(
+      `
+        SELECT ce.id, ce.lead_id, ce.mobile_number, ce.call_outcome, ce.outcome_notes, ce.outcome_recorded_at,
+               c.full_name AS customer_name, c.loan_type
+        FROM loan_solutions_call_events ce
+        JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
+        WHERE ce.admin_id = $1
+        ORDER BY ce.id DESC LIMIT 100;
+      `,
+      [req.staff.userId]
+    );
+    res.json({ calls: r.rows.map(sanitizeCallEventForAdmin) });
+  });
+
+  router.get('/superadmin/calls/export.csv', auth, requireSuperAdmin, async (req, res) => {
+    const r = await pool.query(`
+      SELECT ce.id, ce.lead_id, c.full_name AS customer_name, ce.mobile_number,
+             u.full_name AS admin_name, ce.call_initiated_at, ce.call_outcome, ce.outcome_notes, ce.outcome_recorded_at
+      FROM loan_solutions_call_events ce
+      JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
+      JOIN loan_solutions_users u ON u.id = ce.admin_id
+      ORDER BY ce.call_initiated_at DESC LIMIT 5000;
+    `);
+    const header = ['Event ID', 'Lead ID', 'Customer', 'Mobile', 'Admin', 'Initiated At (IST)', 'Initiated At (UTC)', 'Outcome (Admin-Entered)', 'Notes'].map(sanitizeCsvCell).join(',');
+    const lines = r.rows.map((x) => [
+      x.id, x.lead_id, x.customer_name, x.mobile_number, x.admin_name,
+      formatTimestampIST(x.call_initiated_at), new Date(x.call_initiated_at).toISOString(),
+      x.call_outcome || 'DIALLER_OPENED', x.outcome_notes || ''
+    ].map(sanitizeCsvCell).join(','));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="call-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(`\uFEFF${[header, ...lines].join('\r\n')}\r\n`);
+  });
+
+  router.get('/superadmin/calls', auth, requireSuperAdmin, async (req, res) => {
+    const conds = []; const params = [];
+    if (req.query.adminId && Number.isFinite(Number(req.query.adminId))) {
+      params.push(Number(req.query.adminId));
+      conds.push(`ce.admin_id = $${params.length}`);
+    }
+    if (req.query.leadId && Number.isFinite(Number(req.query.leadId))) {
+      params.push(Number(req.query.leadId));
+      conds.push(`ce.lead_id = $${params.length}`);
+    }
+    if (req.query.outcome && CALL_OUTCOMES.has(String(req.query.outcome).toUpperCase())) {
+      params.push(String(req.query.outcome).toUpperCase());
+      conds.push(`ce.call_outcome = $${params.length}`);
+    }
+    if (req.query.search) {
+      params.push(`%${String(req.query.search).trim()}%`);
+      conds.push(`(ce.mobile_number ILIKE $${params.length} OR c.full_name ILIKE $${params.length} OR u.full_name ILIKE $${params.length})`);
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const r = await pool.query(
+      `
+        SELECT ce.*, c.full_name AS customer_name, c.loan_type, u.full_name AS admin_name, u.employee_id
+        FROM loan_solutions_call_events ce
+        JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
+        JOIN loan_solutions_users u ON u.id = ce.admin_id
+        ${where}
+        ORDER BY ce.call_initiated_at DESC LIMIT 200;
+      `,
+      params
+    );
+    res.json({
+      note: 'tel: link initiation records dialler launch only — not verified network call connection or duration.',
+      calls: r.rows
+    });
+  });
+
+  router.get('/superadmin/calls/:id', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const r = await pool.query(
+      `SELECT ce.*, c.full_name AS customer_name, u.full_name AS admin_name FROM loan_solutions_call_events ce JOIN loan_solutions_calling_data c ON c.id = ce.lead_id JOIN loan_solutions_users u ON u.id = ce.admin_id WHERE ce.id = $1 LIMIT 1;`,
+      [id]
+    );
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Call event not found.' });
+    res.json({ call: r.rows[0] });
+  });
+
+  // ═══════════════════ WHATSAPP TEMPLATES & ACTIVITY ═══════════════════
+  router.get('/whatsapp/templates', auth, async (req, res) => {
+    const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+    const conds = ['is_archived = FALSE'];
+    if (!isSA) conds.push('is_active = TRUE');
+    const r = await pool.query(`SELECT * FROM loan_solutions_whatsapp_templates WHERE ${conds.join(' AND ')} ORDER BY updated_at DESC, id DESC;`);
+    res.json({ templates: r.rows });
+  });
+
+  router.post('/whatsapp/templates', auth, requireSuperAdmin, async (req, res) => {
+    const name = String(req.body?.templateName || '').trim().slice(0, 150);
+    const category = String(req.body?.category || 'General').trim().slice(0, 80);
+    const loanType = String(req.body?.loanType || 'All').trim().slice(0, 100);
+    const body = String(req.body?.messageBody || '').trim();
+    if (!name || !body) return res.status(400).json({ error: 'Template name and message body are required.' });
+
+    const ins = await pool.query(
+      `INSERT INTO loan_solutions_whatsapp_templates (template_name, category, loan_type, message_body, version, is_active, created_by) VALUES ($1,$2,$3,$4,1,TRUE,$5) RETURNING *;`,
+      [name, category, loanType, body, req.staff.userId]
+    );
+    await pool.query(
+      `INSERT INTO loan_solutions_whatsapp_template_versions (template_id, version, template_name, category, loan_type, message_body, edited_by) VALUES ($1,1,$2,$3,$4,$5,$6);`,
+      [ins.rows[0].id, name, category, loanType, body, req.staff.userId]
+    );
+    await writeAuditLog(pool, { actorId: req.staff.userId, actorRole: req.staff.staffRole, action: 'WA_TEMPLATE_CREATED', entityType: 'wa_template', entityId: String(ins.rows[0].id), ipAddress: getClientIp(req) });
+    res.status(201).json({ success: true, template: ins.rows[0] });
+  });
+
+  router.put('/whatsapp/templates/:id', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const prev = await pool.query(`SELECT * FROM loan_solutions_whatsapp_templates WHERE id = $1 LIMIT 1;`, [id]);
+    if (prev.rowCount === 0) return res.status(404).json({ error: 'Template not found.' });
+    const name = String(req.body?.templateName ?? prev.rows[0].template_name).trim().slice(0, 150);
+    const category = String(req.body?.category ?? prev.rows[0].category).trim().slice(0, 80);
+    const loanType = String(req.body?.loanType ?? prev.rows[0].loan_type).trim().slice(0, 100);
+    const body = String(req.body?.messageBody ?? prev.rows[0].message_body).trim();
+    const nextVer = Number(prev.rows[0].version || 1) + 1;
+
+    const upd = await pool.query(
+      `UPDATE loan_solutions_whatsapp_templates SET template_name=$2, category=$3, loan_type=$4, message_body=$5, version=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING *;`,
+      [id, name, category, loanType, body, nextVer]
+    );
+    await pool.query(
+      `INSERT INTO loan_solutions_whatsapp_template_versions (template_id, version, template_name, category, loan_type, message_body, edited_by) VALUES ($1,$2,$3,$4,$5,$6,$7);`,
+      [id, nextVer, name, category, loanType, body, req.staff.userId]
+    );
+    await writeAuditLog(pool, { actorId: req.staff.userId, actorRole: req.staff.staffRole, action: 'WA_TEMPLATE_UPDATED', entityType: 'wa_template', entityId: String(id), newValues: { version: nextVer }, ipAddress: getClientIp(req) });
+    res.json({ success: true, template: upd.rows[0] });
+  });
+
+  router.patch('/whatsapp/templates/:id/status', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const isActive = Boolean(req.body?.isActive);
+    const upd = await pool.query(`UPDATE loan_solutions_whatsapp_templates SET is_active = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *;`, [id, isActive]);
+    if (upd.rowCount === 0) return res.status(404).json({ error: 'Template not found.' });
+    res.json({ success: true, template: upd.rows[0] });
+  });
+
+  router.post('/whatsapp/templates/:id/duplicate', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const prev = await pool.query(`SELECT * FROM loan_solutions_whatsapp_templates WHERE id = $1 LIMIT 1;`, [id]);
+    if (prev.rowCount === 0) return res.status(404).json({ error: 'Template not found.' });
+    const p = prev.rows[0];
+    const ins = await pool.query(
+      `INSERT INTO loan_solutions_whatsapp_templates (template_name, category, loan_type, message_body, version, is_active, created_by) VALUES ($1,$2,$3,$4,1,TRUE,$5) RETURNING *;`,
+      [`${p.template_name} (Copy)`, p.category, p.loan_type, p.message_body, req.staff.userId]
+    );
+    res.status(201).json({ success: true, template: ins.rows[0] });
+  });
+
+  router.get('/whatsapp/templates/:id/versions', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const r = await pool.query(`SELECT * FROM loan_solutions_whatsapp_template_versions WHERE template_id = $1 ORDER BY version DESC;`, [id]);
+    res.json({ versions: r.rows });
+  });
+
+  router.delete('/whatsapp/templates/:id', auth, requireSuperAdmin, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    await pool.query(`UPDATE loan_solutions_whatsapp_templates SET is_archived = TRUE, is_active = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`, [id]);
+    res.json({ success: true });
+  });
+
+  router.post('/whatsapp/prepare-message', auth, async (req, res) => {
+    const leadId = Number.parseInt(req.body?.leadId, 10);
+    const templateId = Number.parseInt(req.body?.templateId, 10);
+    const leadRes = await pool.query(`SELECT * FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [leadId]);
+    if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+    const lead = leadRes.rows[0];
+    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(lead.assigned_admin_id) !== req.staff.userId) {
+      return res.status(403).json({ error: 'Not authorized for this lead.' });
+    }
+    const tRes = await pool.query(`SELECT * FROM loan_solutions_whatsapp_templates WHERE id = $1 AND is_active = TRUE AND is_archived = FALSE LIMIT 1;`, [templateId]);
+    if (tRes.rowCount === 0) return res.status(404).json({ error: 'Active template not found.' });
+
+    const rendered = renderWhatsAppTemplate(tRes.rows[0].message_body, {
+      customerName: lead.full_name,
+      adminName: req.staff.name,
+      loanType: lead.loan_type,
+      loanAmount: lead.loan_amount,
+      companyName: 'Loan Solutions',
+      contactNumber: req.staff.phone
+    });
+    const digits = normalizeMobilePhone(lead.phone);
+    res.json({
+      success: true,
+      templateId: tRes.rows[0].id,
+      templateVersion: tRes.rows[0].version,
+      message: rendered,
+      waUrl: `https://wa.me/91${digits}?text=${encodeURIComponent(rendered)}`
+    });
+  });
+
+  router.post('/whatsapp/activity', auth, async (req, res) => {
+    const leadId = Number.parseInt(req.body?.leadId, 10);
+    const templateId = req.body?.templateId ? Number.parseInt(req.body.templateId, 10) : null;
+    const templateVersion = req.body?.templateVersion ? Number.parseInt(req.body.templateVersion, 10) : null;
+    const messageSnapshot = String(req.body?.message || '').trim().slice(0, 4000);
+    if (!Number.isFinite(leadId) || !messageSnapshot) return res.status(400).json({ error: 'leadId and message required.' });
+
+    const leadRes = await pool.query(`SELECT phone, assigned_admin_id, do_not_contact, status FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [leadId]);
+    if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+    const lead = leadRes.rows[0];
+    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(lead.assigned_admin_id) !== req.staff.userId) {
+      return res.status(403).json({ error: 'Not authorized for this lead.' });
+    }
+    if (lead.do_not_contact || String(lead.status).toLowerCase() === 'do_not_contact') {
+      return res.status(403).json({ error: 'Customer is marked Do Not Contact.' });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO loan_solutions_whatsapp_logs (lead_id, admin_id, template_id, template_version, message_snapshot, launch_status) VALUES ($1,$2,$3,$4,$5,'OPENED_WHATSAPP') RETURNING *;`,
+      [leadId, req.staff.userId, templateId, templateVersion, messageSnapshot]
+    );
+    const digits = normalizeMobilePhone(lead.phone);
+    res.status(201).json({
+      success: true,
+      log: ins.rows[0],
+      waUrl: `https://wa.me/91${digits}?text=${encodeURIComponent(messageSnapshot)}`,
+      note: 'Opening WhatsApp does not verify delivery or read receipt.'
+    });
+  });
+
+  // ═══════════════════ FOLLOW-UPS ═══════════════════
+  router.get('/followups', auth, async (req, res) => {
+    const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+    const bucket = String(req.query.bucket || 'all').toLowerCase();
+    const conds = []; const params = [];
+    if (!isSA) {
+      params.push(req.staff.userId);
+      conds.push(`f.admin_id = $${params.length}`);
+    } else if (req.query.adminId && Number.isFinite(Number(req.query.adminId))) {
+      params.push(Number(req.query.adminId));
+      conds.push(`f.admin_id = $${params.length}`);
+    }
+    if (bucket === 'completed') conds.push(`f.followup_status = 'completed'`);
+    else if (bucket === 'overdue') conds.push(`f.followup_status = 'pending' AND f.scheduled_at < CURRENT_TIMESTAMP`);
+    else if (bucket === 'today') conds.push(`f.followup_status = 'pending' AND (f.scheduled_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date`);
+    else if (bucket === 'upcoming') conds.push(`f.followup_status = 'pending' AND f.scheduled_at >= CURRENT_TIMESTAMP`);
+
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const r = await pool.query(
+      `
+        SELECT f.*, c.full_name AS customer_name, c.phone, c.loan_type, c.status AS lead_status, u.full_name AS admin_name
+        FROM loan_solutions_lead_followups f
+        JOIN loan_solutions_calling_data c ON c.id = f.lead_id
+        JOIN loan_solutions_users u ON u.id = f.admin_id
+        ${where}
+        ORDER BY f.followup_status = 'pending' DESC, f.scheduled_at ASC LIMIT 200;
+      `,
+      params
+    );
+    res.json({ followUps: r.rows });
+  });
+
+  router.post('/followups', auth, async (req, res) => {
+    const leadId = Number.parseInt(req.body?.leadId, 10);
+    const scheduledDate = String(req.body?.scheduledDate || '').trim();
+    const scheduledTime = String(req.body?.scheduledTime || '11:00').trim();
+    const notes = String(req.body?.notes || '').trim().slice(0, 1000);
+    if (!Number.isFinite(leadId) || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) || !/^\d{2}:\d{2}$/.test(scheduledTime)) {
+      return res.status(400).json({ error: 'Valid leadId, date (YYYY-MM-DD), and time (HH:mm) required.' });
+    }
+    const leadRes = await pool.query(`SELECT assigned_admin_id FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [leadId]);
+    if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(leadRes.rows[0].assigned_admin_id) !== req.staff.userId) {
+      return res.status(403).json({ error: 'Not authorized for this lead.' });
+    }
+    const scheduledAt = new Date(`${scheduledDate}T${scheduledTime}:00+05:30`);
+    if (Number.isNaN(scheduledAt.getTime())) return res.status(400).json({ error: 'Invalid date/time.' });
+
+    const ins = await pool.query(
+      `INSERT INTO loan_solutions_lead_followups (lead_id, admin_id, scheduled_at, scheduled_date, scheduled_time, notes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *;`,
+      [leadId, req.staff.userId, scheduledAt.toISOString(), scheduledDate, scheduledTime, notes]
+    );
+    await pool.query(
+      `UPDATE loan_solutions_calling_data SET status = 'follow_up', next_follow_up_at = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+      [leadId, scheduledAt.toISOString()]
+    );
+    res.status(201).json({ success: true, followUp: ins.rows[0] });
+  });
+
+  router.patch('/followups/:id/complete', auth, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const fRes = await pool.query(`SELECT * FROM loan_solutions_lead_followups WHERE id = $1 LIMIT 1;`, [id]);
+    if (fRes.rowCount === 0) return res.status(404).json({ error: 'Follow-up not found.' });
+    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(fRes.rows[0].admin_id) !== req.staff.userId) {
+      return res.status(403).json({ error: 'Not authorized.' });
+    }
+    const upd = await pool.query(`UPDATE loan_solutions_lead_followups SET followup_status = 'completed', completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *;`, [id]);
+    res.json({ success: true, followUp: upd.rows[0] });
+  });
+
+  router.put('/followups/:id', auth, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const fRes = await pool.query(`SELECT * FROM loan_solutions_lead_followups WHERE id = $1 LIMIT 1;`, [id]);
+    if (fRes.rowCount === 0) return res.status(404).json({ error: 'Follow-up not found.' });
+    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(fRes.rows[0].admin_id) !== req.staff.userId) {
+      return res.status(403).json({ error: 'Not authorized.' });
+    }
+    const sd = String(req.body?.scheduledDate || fRes.rows[0].scheduled_date);
+    const st = String(req.body?.scheduledTime || fRes.rows[0].scheduled_time);
+    const notes = String(req.body?.notes ?? fRes.rows[0].notes ?? '').slice(0, 1000);
+    const dt = new Date(`${sd}T${st}:00+05:30`);
+    const upd = await pool.query(
+      `UPDATE loan_solutions_lead_followups SET scheduled_date=$2, scheduled_time=$3, scheduled_at=$4, notes=$5, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING *;`,
+      [id, sd, st, dt.toISOString(), notes]
+    );
+    await pool.query(`UPDATE loan_solutions_calling_data SET next_follow_up_at=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1;`, [fRes.rows[0].lead_id, dt.toISOString()]);
+    res.json({ success: true, followUp: upd.rows[0] });
+  });
+
+  // ═══════════════════ ANALYTICS & EXCEL REPORTS ═══════════════════
+  router.get('/analytics/superadmin', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const range = getDateRangeFilter(req.query);
+      const [kpiRes, statusRes, adminCompRes, callsDailyRes] = await Promise.all([
+        pool.query(`
+          SELECT
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE) AS total_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND LOWER(status) = 'new') AS new_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND assigned_admin_id IS NOT NULL) AS assigned_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND assigned_admin_id IS NULL) AS unassigned_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND LOWER(status) = 'interested') AS interested_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND LOWER(status) IN ('converted','lead')) AS converted_leads,
+            (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = TRUE) AS active_admins,
+            (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = FALSE) AS inactive_admins,
+            (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+            (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE followup_status = 'pending' AND (scheduled_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS followups_today;
+        `),
+        pool.query(`SELECT LOWER(status) AS status, COUNT(*)::int AS count FROM loan_solutions_calling_data WHERE is_archived = FALSE GROUP BY LOWER(status) ORDER BY count DESC;`),
+        pool.query(`
+          SELECT u.id, u.full_name, u.employee_id,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE) AS assigned,
+            (SELECT COUNT(*)::int FROM loan_solutions_call_events ce WHERE ce.admin_id = u.id AND (ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date) AS calls_initiated,
+            (SELECT COUNT(*)::int FROM loan_solutions_lead_followups f WHERE f.admin_id = u.id AND f.followup_status = 'completed') AS followups_completed,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND LOWER(c.status) = 'interested') AS interested,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND LOWER(c.status) IN ('converted','lead')) AS converted
+          FROM loan_solutions_users u
+          WHERE u.role IN ('staff_admin','super_admin','admin')
+          ORDER BY assigned DESC, u.full_name ASC;
+        `, [range.from, range.to]),
+        pool.query(`
+          SELECT (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS count
+          FROM loan_solutions_call_events
+          WHERE (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
+          GROUP BY day ORDER BY day ASC;
+        `, [range.from, range.to])
+      ]);
+
+      const k = kpiRes.rows[0] || {};
+      res.json({
+        range,
+        note: 'Call initiation counts reflect dialler launches only, not verified connected conversations.',
+        kpis: {
+          totalLeads: k.total_leads ?? 0,
+          newLeads: k.new_leads ?? 0,
+          assignedLeads: k.assigned_leads ?? 0,
+          unassignedLeads: k.unassigned_leads ?? 0,
+          activeAdmins: k.active_admins ?? 0,
+          inactiveAdmins: k.inactive_admins ?? 0,
+          callsInitiatedToday: k.calls_today ?? 0,
+          followUpsDueToday: k.followups_today ?? 0,
+          interestedLeads: k.interested_leads ?? 0,
+          convertedLeads: k.converted_leads ?? 0
+        },
+        statusDistribution: statusRes.rows,
+        adminComparison: adminCompRes.rows.map((a) => ({
+          ...a,
+          conversionRate: a.assigned > 0 ? Number(((a.converted / a.assigned) * 100).toFixed(1)) : 0
+        })),
+        dailyCalls: callsDailyRes.rows
+      });
+    } catch (err) {
+      console.error('[Analytics] SA error:', err.message);
+      res.status(500).json({ error: 'Failed to load analytics.' });
+    }
+  });
+
+  router.get('/analytics/admin', auth, async (req, res) => {
+    const uid = req.staff.userId;
+    const r = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE) AS assigned,
+        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'new') AS new_count,
+        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'pending') AS pending_count,
+        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'interested') AS interested,
+        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) IN ('converted','lead')) AS converted,
+        (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1 AND (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+        (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1) AS total_calls,
+        (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'completed') AS followups_completed,
+        (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'pending') AS followups_pending;
+    `, [uid]);
+    const k = r.rows[0] || {};
+    res.json({
+      stats: {
+        totalAssigned: k.assigned ?? 0,
+        newLeads: k.new_count ?? 0,
+        pendingLeads: k.pending_count ?? 0,
+        interestedLeads: k.interested ?? 0,
+        convertedLeads: k.converted ?? 0,
+        callsInitiatedToday: k.calls_today ?? 0,
+        totalCallsInitiated: k.total_calls ?? 0,
+        followUpsCompleted: k.followups_completed ?? 0,
+        followUpsPending: k.followups_pending ?? 0,
+        conversionRate: (k.assigned || 0) > 0 ? Number(((k.converted / k.assigned) * 100).toFixed(1)) : 0
+      }
+    });
+  });
+
+  router.get('/analytics/conversions', auth, requireSuperAdmin, async (_req, res) => {
+    const r = await pool.query(`
+      SELECT (updated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS count
+      FROM loan_solutions_calling_data WHERE LOWER(status) IN ('converted','lead')
+      GROUP BY day ORDER BY day DESC LIMIT 30;
+    `);
+    res.json({ conversions: r.rows });
+  });
+
+  router.get('/analytics/lead-distribution', auth, requireSuperAdmin, async (_req, res) => {
+    const r = await pool.query(`
+      SELECT COALESCE(u.full_name, 'Unassigned') AS label, COUNT(*)::int AS count
+      FROM loan_solutions_calling_data c LEFT JOIN loan_solutions_users u ON u.id = c.assigned_admin_id
+      WHERE c.is_archived = FALSE GROUP BY label ORDER BY count DESC;
+    `);
+    res.json({ distribution: r.rows });
+  });
+
+  router.get('/superadmin/reports/export.xlsx', auth, requireSuperAdmin, async (req, res) => {
+    const wb = new ExcelJS.Workbook();
+    const s1 = wb.addWorksheet('Leads');
+    const leads = await pool.query(`SELECT c.id, c.full_name, c.phone, c.city, c.loan_type, c.loan_amount, c.status, u.full_name AS admin_name, c.remarks, c.created_at FROM loan_solutions_calling_data c LEFT JOIN loan_solutions_users u ON u.id = c.assigned_admin_id WHERE c.is_archived = FALSE ORDER BY c.id DESC LIMIT 5000;`);
+    s1.columns = [
+      { header: 'ID', key: 'id', width: 8 }, { header: 'Customer', key: 'full_name', width: 22 },
+      { header: 'Mobile', key: 'phone', width: 14 }, { header: 'City', key: 'city', width: 15 },
+      { header: 'Loan Type', key: 'loan_type', width: 18 }, { header: 'Amount', key: 'loan_amount', width: 14 },
+      { header: 'Status', key: 'status', width: 14 }, { header: 'Assigned Admin', key: 'admin_name', width: 20 },
+      { header: 'Remarks', key: 'remarks', width: 32 }
+    ];
+    leads.rows.forEach((r) => s1.addRow(r));
+
+    const s2 = wb.addWorksheet('Call Audit');
+    const calls = await pool.query(`SELECT ce.id, ce.lead_id, u.full_name AS admin_name, ce.mobile_number, ce.call_initiated_at, ce.call_outcome, ce.outcome_notes FROM loan_solutions_call_events ce JOIN loan_solutions_users u ON u.id = ce.admin_id ORDER BY ce.call_initiated_at DESC LIMIT 5000;`);
+    s2.columns = [
+      { header: 'Event ID', key: 'id', width: 10 }, { header: 'Lead ID', key: 'lead_id', width: 10 },
+      { header: 'Admin', key: 'admin_name', width: 20 }, { header: 'Mobile', key: 'mobile_number', width: 14 },
+      { header: 'Initiated At (IST)', key: 'initiated_ist', width: 24 }, { header: 'Outcome', key: 'call_outcome', width: 18 },
+      { header: 'Notes', key: 'outcome_notes', width: 28 }
+    ];
+    calls.rows.forEach((r) => s2.addRow({ ...r, initiated_ist: formatTimestampIST(r.call_initiated_at) }));
+
+    await writeAuditLog(pool, { actorId: req.staff.userId, actorRole: req.staff.staffRole, action: 'REPORT_EXPORTED', entityType: 'report', entityId: 'xlsx', ipAddress: getClientIp(req) });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="loan-solutions-staff-report-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  });
+
+  // ═══════════════════ AUDIT LOGS & SETTINGS ═══════════════════
+  router.get('/audit-logs', auth, requireSuperAdmin, async (req, res) => {
+    const action = String(req.query.action || '').trim();
+    const params = [];
+    const where = action ? (params.push(`%${action}%`), `WHERE l.action ILIKE $1`) : '';
+    const r = await pool.query(
+      `SELECT l.*, u.full_name AS actor_name FROM loan_solutions_system_audit_logs l LEFT JOIN loan_solutions_users u ON u.id = l.actor_id ${where} ORDER BY l.created_at DESC LIMIT 200;`,
+      params
+    );
+    res.json({ logs: r.rows });
+  });
+
+  router.get('/settings', auth, requireSuperAdmin, async (_req, res) => {
+    const r = await pool.query(`SELECT * FROM loan_solutions_assignment_settings WHERE id = 1;`);
+    res.json({ settings: r.rows[0] || {} });
+  });
+
+  router.put('/settings', auth, requireSuperAdmin, async (req, res) => {
+    const hb = Math.max(15, Math.min(300, Number.parseInt(req.body?.heartbeatIntervalSec, 10) || 30));
+    const thresh = Math.max(45, Math.min(900, Number.parseInt(req.body?.inactiveThresholdSec, 10) || 90));
+    const maxLeads = Math.max(1, Math.min(100000, Number.parseInt(req.body?.maximumLeadsPerAdmin, 10) || 500));
+    const r = await pool.query(
+      `UPDATE loan_solutions_assignment_settings SET heartbeat_interval_sec=$1, inactive_threshold_sec=$2, maximum_leads_per_admin=$3, updated_by=$4, updated_at=CURRENT_TIMESTAMP WHERE id=1 RETURNING *;`,
+      [hb, thresh, maxLeads, req.staff.userId]
+    );
+    await writeAuditLog(pool, { actorId: req.staff.userId, actorRole: req.staff.staffRole, action: 'SETTINGS_UPDATED', entityType: 'settings', entityId: '1', newValues: { hb, thresh, maxLeads }, ipAddress: getClientIp(req) });
+    res.json({ success: true, settings: r.rows[0] });
+  });
+
+  return router;
+}
+
+module.exports = { createStaffOpsRouter, seedDefaultWhatsAppTemplates };
+

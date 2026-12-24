@@ -1,0 +1,266 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, Linking, AppState, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import ScreenShell from '../../components/ScreenShell';
+import BrandHeader from '../../components/BrandHeader';
+import GradientButton from '../../components/GradientButton';
+import { StatusPill, LoadingState, EmptyState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
+import { useStaffAuth } from '../../services/staffAuthContext';
+import { staffApi } from '../../services/staffApi';
+import { colors } from '../../theme/colors';
+import { radii } from '../../theme/spacing';
+
+const STATUS_FILTERS = ['all', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const CALL_OUTCOMES = [
+  'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
+  'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
+];
+
+export default function AdminMyLeadsScreen({ navigation }) {
+  const { token } = useStaffAuth();
+  const [leads, setLeads] = useState([]);
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  // Calling flow state (prevents duplicate taps + prompts outcome on return from dialler)
+  const callingLockRef = useRef(false);
+  const pendingCallRef = useRef(null);
+  const [outcomeModal, setOutcomeModal] = useState(null);
+  const [outcome, setOutcome] = useState('CONNECTED');
+  const [outcomeNotes, setOutcomeNotes] = useState('');
+
+  // WhatsApp modal state
+  const [waLead, setWaLead] = useState(null);
+  const [templates, setTemplates] = useState([]);
+  const [selectedTpl, setSelectedTpl] = useState(null);
+  const [waMessage, setWaMessage] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = { page: 1, limit: 50, search: search.trim() };
+      if (filter !== 'all') params.status = filter;
+      const res = await staffApi.getLeads(token, params);
+      setLeads(res.leads || []);
+    } catch (err) {
+      Alert.alert('Load Error', err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, filter, search]);
+
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  // Prompt outcome when returning from native phone dialler
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && pendingCallRef.current) {
+        const info = pendingCallRef.current;
+        pendingCallRef.current = null;
+        setOutcome('CONNECTED');
+        setOutcomeNotes('');
+        setOutcomeModal(info);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleCall = async (lead) => {
+    if (lead.doNotContact) {
+      Alert.alert('Blocked', 'This customer is marked Do Not Contact.');
+      return;
+    }
+    if (callingLockRef.current) return;
+    callingLockRef.current = true;
+    try {
+      const idempKey = `${lead.id}-${Math.floor(Date.now() / 5000)}`;
+      const res = await staffApi.initiateCall(token, lead.id, idempKey);
+      pendingCallRef.current = { callEventId: res.callEventId, lead };
+      await Linking.openURL(res.dialUrl);
+    } catch (err) {
+      pendingCallRef.current = null;
+      Alert.alert('Call Failed', err.message);
+    } finally {
+      setTimeout(() => { callingLockRef.current = false; }, 1200);
+    }
+  };
+
+  const submitOutcome = async () => {
+    if (!outcomeModal) return;
+    try {
+      await staffApi.recordCallOutcome(token, outcomeModal.callEventId, { outcome, notes: outcomeNotes });
+      setOutcomeModal(null);
+      Alert.alert('Saved', 'Call outcome recorded.');
+      load();
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const openWhatsApp = async (lead) => {
+    if (lead.doNotContact) {
+      Alert.alert('Blocked', 'This customer is marked Do Not Contact.');
+      return;
+    }
+    setWaLead(lead);
+    setSelectedTpl(null);
+    setWaMessage(`Hello ${lead.fullName}, greetings from Loan Solutions!`);
+    try {
+      const res = await staffApi.getWhatsAppTemplates(token);
+      setTemplates(res.templates || []);
+    } catch {
+      setTemplates([]);
+    }
+  };
+
+  const pickTemplate = async (tpl) => {
+    if (!waLead) return;
+    setSelectedTpl(tpl);
+    try {
+      const res = await staffApi.prepareWhatsAppMessage(token, waLead.id, tpl.id);
+      setWaMessage(res.message);
+    } catch (err) {
+      Alert.alert('Template Error', err.message);
+    }
+  };
+
+  const sendWhatsApp = async () => {
+    if (!waLead || !waMessage.trim()) return;
+    try {
+      const res = await staffApi.logWhatsAppActivity(token, {
+        leadId: waLead.id,
+        templateId: selectedTpl?.id || null,
+        templateVersion: selectedTpl?.version || null,
+        message: waMessage.trim(),
+      });
+      setWaLead(null);
+      await Linking.openURL(res.waUrl);
+    } catch (err) {
+      Alert.alert('WhatsApp Error', err.message);
+    }
+  };
+
+  return (
+    <ScreenShell hasTabBar>
+      <BrandHeader
+        rightSlot={
+          <TouchableOpacity style={styles.refBtn} onPress={load}>
+            <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
+          </TouchableOpacity>
+        }
+      />
+
+      <Text style={styles.title}>My Assigned Leads ({leads.length})</Text>
+      <TextInput
+        style={[staffStyles.input, { marginTop: 8 }]}
+        placeholder="Search name, mobile or city…"
+        placeholderTextColor={colors.textPlaceholder}
+        value={search}
+        onChangeText={setSearch}
+      />
+
+      <View style={staffStyles.chipBar}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
+          {STATUS_FILTERS.map((s) => (
+            <TouchableOpacity key={s} style={[staffStyles.chip, filter === s && staffStyles.chipActive]} onPress={() => setFilter(s)}>
+              <Text style={[staffStyles.chipText, filter === s && staffStyles.chipTextActive]}>{s.replace(/_/g, ' ').toUpperCase()}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+
+      {loading && leads.length === 0 ? (
+        <LoadingState />
+      ) : leads.length === 0 ? (
+        <EmptyState icon="people-outline" title="No assigned leads" subtitle="Super Admin will assign calling leads to your queue." />
+      ) : leads.map((lead) => (
+        <View key={lead.id} style={staffStyles.listCard}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={styles.name}>{lead.fullName}</Text>
+              <Text style={styles.meta}>+91 {lead.phone} · {lead.city || '—'}</Text>
+              <Text style={styles.meta}>{lead.loanType} · {formatINR(lead.loanAmount)}</Text>
+              {lead.nextFollowUpAt && <Text style={styles.fu}>Follow-up: {formatIST(lead.nextFollowUpAt)}</Text>}
+            </View>
+            <StatusPill status={lead.status} />
+          </View>
+
+          <View style={[staffStyles.row, { marginTop: 10 }]}>
+            <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.navy }]} onPress={() => handleCall(lead)}>
+              <Ionicons name="call" size={14} color={colors.white} />
+              <Text style={[staffStyles.actionTxt, { color: colors.white }]}>Call</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#12B76A' }]} onPress={() => openWhatsApp(lead)}>
+              <Ionicons name="logo-whatsapp" size={14} color={colors.white} />
+              <Text style={[staffStyles.actionTxt, { color: colors.white }]}>WhatsApp</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint }]} onPress={() => navigation.navigate('AdminLeadDetails', { leadId: lead.id })}>
+              <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>Details</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+
+      {/* Post-call Outcome Modal */}
+      <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Record Call Outcome</Text>
+              <TouchableOpacity onPress={() => setOutcomeModal(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={styles.meta}>Customer: {outcomeModal?.lead?.fullName}</Text>
+            <Text style={staffStyles.label}>Select Outcome (Admin-entered)</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {CALL_OUTCOMES.map((o) => (
+                <TouchableOpacity key={o} style={[staffStyles.chip, outcome === o && staffStyles.chipActive]} onPress={() => setOutcome(o)}>
+                  <Text style={[staffStyles.chipText, outcome === o && staffStyles.chipTextActive]}>{o.replace(/_/g, ' ')}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={staffStyles.label}>Notes</Text>
+            <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={outcomeNotes} onChangeText={setOutcomeNotes} placeholder="Enter summary of call…" />
+            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
+
+      {/* WhatsApp Template Modal */}
+      <Modal visible={Boolean(waLead)} transparent animationType="slide" onRequestClose={() => setWaLead(null)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Send WhatsApp</Text>
+              <TouchableOpacity onPress={() => setWaLead(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={staffStyles.disclaimer}>Opening WhatsApp logs launch activity only — not message delivery or read status.</Text>
+            <Text style={staffStyles.label}>Active Templates</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
+              {templates.map((t) => (
+                <TouchableOpacity key={t.id} style={[staffStyles.chip, selectedTpl?.id === t.id && staffStyles.chipActive]} onPress={() => pickTemplate(t)}>
+                  <Text style={[staffStyles.chipText, selectedTpl?.id === t.id && staffStyles.chipTextActive]}>{t.template_name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <Text style={staffStyles.label}>Message Preview (editable)</Text>
+            <TextInput style={[staffStyles.input, { height: 120, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={waMessage} onChangeText={setWaMessage} />
+            <GradientButton title="Open WhatsApp" onPress={sendWhatsApp} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
+    </ScreenShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  refBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.borderLight },
+  title: { fontSize: 21, fontWeight: '900', color: colors.navy, marginTop: 4 },
+  name: { fontSize: 15, fontWeight: '800', color: colors.navy },
+  meta: { fontSize: 12, color: colors.textSecondary, marginTop: 1.5 },
+  fu: { fontSize: 11, fontWeight: '700', color: '#6D28D9', marginTop: 3 },
+});
+

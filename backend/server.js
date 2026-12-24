@@ -36,6 +36,8 @@ const {
 } = require('./middleware/adminAuth');
 const { createMobileRouter } = require('./routes/mobileRoutes');
 const { createCallingRouter } = require('./routes/callingRoutes');
+const { createStaffRouter } = require('./routes/staffRoutes');
+const { createStaffOpsRouter, seedDefaultWhatsAppTemplates } = require('./routes/staffOpsRoutes');
 const { seedAdminUser } = require('./services/seedAdmin');
 
 const app = express();
@@ -53,6 +55,9 @@ const telegramBot = createTelegramBot(pool);
 app.use('/api', createMobileRouter(pool));
 // Mount admin Excel calling data routes (/api/admin/calling/*)
 app.use('/api', createCallingRouter(pool));
+// Mount unified Staff Mobile App routes (/api/staff/*)
+app.use('/api/staff', createStaffRouter(pool));
+app.use('/api/staff', createStaffOpsRouter(pool));
 
 function sanitizeAuthor(value) {
   return String(value ?? '').trim().slice(0, 100) || 'Admin';
@@ -802,6 +807,7 @@ async function startServer() {
 
   await initializeDatabase();
   await seedAdminUser(pool).catch((err) => console.error('[SeedAdmin] Error:', err.message));
+  await seedDefaultWhatsAppTemplates(pool).catch((err) => console.error('[WhatsAppSeed] Error:', err.message));
   notificationWorker.start();
   followUpScheduler.start();
   telegramBot.start();

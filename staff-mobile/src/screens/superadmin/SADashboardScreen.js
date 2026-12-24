@@ -1,0 +1,203 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import ScreenShell from '../../components/ScreenShell';
+import BrandHeader from '../../components/BrandHeader';
+import {
+  KpiCard,
+  SectionCard,
+  SimpleBarChart,
+  ActivityDot,
+  LoadingState,
+  formatIST,
+  staffStyles,
+} from '../../components/StaffUI';
+import { useStaffAuth } from '../../services/staffAuthContext';
+import { staffApi } from '../../services/staffApi';
+import { colors } from '../../theme/colors';
+import { radii } from '../../theme/spacing';
+
+const DATE_RANGES = [
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: '7d', label: 'Last 7 Days' },
+  { key: '30d', label: 'Last 30 Days' },
+];
+
+export default function SADashboardScreen({ navigation }) {
+  const { token, user } = useStaffAuth();
+  const [range, setRange] = useState('30d');
+  const [data, setData] = useState(null);
+  const [activity, setActivity] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [an, act] = await Promise.all([
+        staffApi.getSuperAdminAnalytics(token, { range }),
+        staffApi.getActivityMonitor(token),
+      ]);
+      setData(an);
+      setActivity(act.admins || []);
+    } catch (err) {
+      Alert.alert('Dashboard Error', err.message || 'Unable to load dashboard.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, range]);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 20000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const k = data?.kpis || {};
+  const statusBars = (data?.statusDistribution || []).slice(0, 6).map((s) => ({
+    label: s.status,
+    value: s.count,
+    color: s.status === 'converted' || s.status === 'lead' ? '#16A34A' : colors.bluePrimary,
+  }));
+  const adminBars = (data?.adminComparison || []).slice(0, 6).map((a) => ({
+    label: String(a.full_name || 'A').split(' ')[0],
+    value: a.assigned,
+    color: colors.tealPrimary,
+  }));
+  const callBars = (data?.dailyCalls || []).slice(-6).map((c) => ({
+    label: String(c.day || '').slice(5, 10),
+    value: c.count,
+    color: '#6D28D9',
+  }));
+
+  return (
+    <ScreenShell hasTabBar>
+      <BrandHeader
+        rightSlot={
+          <TouchableOpacity style={styles.refreshBtn} onPress={load}>
+            <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
+          </TouchableOpacity>
+        }
+      />
+
+      <View style={styles.hero}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.eyebrow}>SUPER ADMIN CONTROL CENTER</Text>
+          <Text style={styles.title}>{user?.fullName || 'Super Admin'}</Text>
+          <Text style={styles.sub}>Live lead operations, staff activity &amp; conversions</Text>
+        </View>
+        <View style={styles.roleBadge}>
+          <Text style={styles.roleBadgeTxt}>SUPER ADMIN</Text>
+        </View>
+      </View>
+
+      <View style={staffStyles.chipBar}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, alignItems: 'center' }}>
+          {DATE_RANGES.map((r) => (
+            <TouchableOpacity
+              key={r.key}
+              style={[staffStyles.chip, range === r.key && staffStyles.chipActive]}
+              onPress={() => setRange(r.key)}
+            >
+              <Text style={[staffStyles.chipText, range === r.key && staffStyles.chipTextActive]}>{r.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+
+      {loading && !data ? (
+        <LoadingState text="Loading live metrics…" />
+      ) : (
+        <>
+          <View style={staffStyles.grid2}>
+            <KpiCard label="Total Leads" value={k.totalLeads} icon="layers" accent={colors.navy} onPress={() => navigation.navigate('SALeadsTab')} />
+            <KpiCard label="New Leads" value={k.newLeads} icon="sparkles" accent={colors.bluePrimary} />
+            <KpiCard label="Assigned Leads" value={k.assignedLeads} icon="person-add" accent={colors.tealPrimary} />
+            <KpiCard label="Unassigned Leads" value={k.unassignedLeads} icon="alert-circle" accent="#D97706" onPress={() => navigation.navigate('SAAssignTab')} />
+            <KpiCard label="Active Admins" value={k.activeAdmins} icon="people" accent="#16A34A" onPress={() => navigation.navigate('SAMonitorTab')} />
+            <KpiCard label="Inactive Admins" value={k.inactiveAdmins} icon="person-remove" accent="#DC2626" />
+            <KpiCard label="Calls Initiated Today" value={k.callsInitiatedToday} icon="call" accent="#6D28D9" onPress={() => navigation.navigate('SACallAudit')} />
+            <KpiCard label="Follow-ups Due Today" value={k.followUpsDueToday} icon="alarm" accent="#EA580C" onPress={() => navigation.navigate('SAFollowUps')} />
+            <KpiCard label="Interested Leads" value={k.interestedLeads} icon="thumbs-up" accent="#0E7490" />
+            <KpiCard label="Converted Leads" value={k.convertedLeads} icon="trophy" accent="#15803D" />
+          </View>
+
+          <Text style={[staffStyles.disclaimer, { marginTop: 10 }]}>
+            ℹ️ Call initiation counts reflect mobile dialler launches (tel:) only — not verified connected calls or duration.
+          </Text>
+
+          <SectionCard title="Lead Status Distribution" subtitle="Current breakdown across calling database">
+            <SimpleBarChart data={statusBars} color={colors.bluePrimary} />
+          </SectionCard>
+
+          <SectionCard title="Admin-wise Lead Distribution" subtitle="Active workload per employee">
+            <SimpleBarChart data={adminBars} color={colors.tealPrimary} />
+          </SectionCard>
+
+          <SectionCard title="Daily Calls Initiated" subtitle="Selected date range">
+            <SimpleBarChart data={callBars} color="#6D28D9" />
+          </SectionCard>
+
+          <SectionCard
+            title="Live Admin Activity"
+            subtitle="Auto-refreshes every 20s"
+            right={
+              <TouchableOpacity onPress={() => navigation.navigate('SAMonitorTab')}>
+                <Text style={styles.linkTxt}>View All</Text>
+              </TouchableOpacity>
+            }
+          >
+            {activity.slice(0, 6).map((a) => (
+              <View key={a.id} style={styles.actRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.actName}>{a.fullName} {a.employeeId ? `(${a.employeeId})` : ''}</Text>
+                  <Text style={styles.actMeta}>
+                    {a.assignedLeads} leads · {a.callsToday} calls today · Last active: {formatIST(a.lastActiveAt)}
+                  </Text>
+                </View>
+                <ActivityDot status={a.status} />
+              </View>
+            ))}
+          </SectionCard>
+
+          <View style={styles.quickGrid}>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SAExcelImport')}>
+              <Ionicons name="cloud-upload" size={20} color={colors.bluePrimary} />
+              <Text style={styles.quickTxt}>Upload Excel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SAAdmins')}>
+              <Ionicons name="people-circle" size={20} color={colors.tealPrimary} />
+              <Text style={styles.quickTxt}>Manage Admins</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SAWhatsAppTemplates')}>
+              <Ionicons name="logo-whatsapp" size={20} color="#12B76A" />
+              <Text style={styles.quickTxt}>WA Templates</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SAAnalytics')}>
+              <Ionicons name="bar-chart" size={20} color="#6D28D9" />
+              <Text style={styles.quickTxt}>Analytics</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
+    </ScreenShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  refreshBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.borderLight },
+  hero: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EAF3FF', borderRadius: radii.xl, padding: 14, borderWidth: 1, borderColor: colors.borderLight, marginTop: 4 },
+  eyebrow: { fontSize: 10, fontWeight: '800', color: colors.tealPrimary, letterSpacing: 0.7 },
+  title: { fontSize: 20, fontWeight: '900', color: colors.navy, marginTop: 1 },
+  sub: { fontSize: 11.5, color: colors.textSecondary, marginTop: 2 },
+  roleBadge: { backgroundColor: colors.navy, paddingHorizontal: 9, paddingVertical: 5, borderRadius: radii.pill },
+  roleBadgeTxt: { fontSize: 9.5, fontWeight: '800', color: colors.white, letterSpacing: 0.5 },
+  linkTxt: { fontSize: 12, fontWeight: '800', color: colors.bluePrimary },
+  actRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  actName: { fontSize: 13.5, fontWeight: '800', color: colors.navy },
+  actMeta: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 16 },
+  quickBtn: { width: '48.5%', backgroundColor: colors.white, borderRadius: radii.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderLight },
+  quickTxt: { fontSize: 12.5, fontWeight: '800', color: colors.navy },
+});
+
