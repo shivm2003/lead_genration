@@ -12,6 +12,7 @@ import {
 import LeadPagination from '../components/LeadPagination';
 import LeadDrawer from '../components/LeadDrawer';
 import LeadExportModal from '../components/LeadExportModal';
+import CallingDataPanel from '../components/CallingDataPanel';
 import './Leads.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
@@ -43,6 +44,7 @@ function Leads() {
   const abortRef = useRef(null);
 
   const [token, setToken] = useState(() => sessionStorage.getItem(SESSION_TOKEN_KEY) || '');
+  const [activeMainTab, setActiveMainTab] = useState('leads');
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -663,21 +665,58 @@ function Leads() {
         <header className="leads-header">
           <div>
             <span className="leads-eyebrow">Loan CRM · Remarks · Follow-Ups · Export</span>
-            <h1>Web Leads</h1>
+            <h1>{activeMainTab === 'calling' ? 'Calling Data (Excel)' : 'Web Leads'}</h1>
           </div>
           <div className="leads-header-actions">
-            <button type="button" className="leads-btn leads-btn--whatsapp" onClick={() => setExportOpen(true)}>
-              ⬇ Export CSV / Excel
-            </button>
-            <button type="button" className="leads-btn leads-btn--ghost" onClick={handleRefresh} disabled={loading}>
-              {loading ? 'Refreshing…' : '↻ Refresh'}
-            </button>
+            {activeMainTab === 'leads' && (
+              <>
+                <button type="button" className="leads-btn leads-btn--whatsapp" onClick={() => setExportOpen(true)}>
+                  ⬇ Export CSV / Excel
+                </button>
+                <button type="button" className="leads-btn leads-btn--ghost" onClick={handleRefresh} disabled={loading}>
+                  {loading ? 'Refreshing…' : '↻ Refresh'}
+                </button>
+              </>
+            )}
             <button type="button" className="leads-btn leads-btn--outline" onClick={handleSignOut}>
               Sign Out
             </button>
           </div>
         </header>
 
+        {/* Top Switcher Tabs */}
+        <nav className="leads-main-tabs" aria-label="CRM section switcher">
+          <button
+            type="button"
+            className={`leads-main-tab ${activeMainTab === 'leads' ? 'is-active' : ''}`}
+            onClick={() => setActiveMainTab('leads')}
+          >
+            📋 Web &amp; App Leads ({stats.total.toLocaleString('en-IN')})
+          </button>
+          <button
+            type="button"
+            className={`leads-main-tab ${activeMainTab === 'calling' ? 'is-active' : ''}`}
+            onClick={() => setActiveMainTab('calling')}
+          >
+            📞 Calling Data (Excel)
+          </button>
+        </nav>
+
+        {activeMainTab === 'calling' ? (
+          <CallingDataPanel
+            apiUrl={API_URL}
+            token={token}
+            onUnauthorized={handleSignOut}
+            showToast={showToast}
+            onJumpToLead={(leadId) => {
+              setActiveMainTab('leads');
+              resetAllFilters();
+              setSearchInput(String(leadId));
+              setDebouncedSearch(String(leadId));
+            }}
+          />
+        ) : (
+          <>
         {/* Stats Strip */}
         <section className="leads-stats-grid">
           <div className="leads-stat-card">
@@ -1151,6 +1190,8 @@ function Leads() {
 
           <LeadPagination pagination={pagination} loading={loading} onPageChange={handlePageChange} />
         </div>
+          </>
+        )}
       </div>
 
       {/* CRM / Remarks / To-Do / Share Drawer */}

@@ -48,11 +48,13 @@ function getSigningSecret(env = process.env) {
 }
 
 function signMobileToken(user, secret = getSigningSecret()) {
+  const isAdmin = String(user.role || '').toLowerCase() === 'admin';
   return signToken(
     {
-      role: 'mobile_user',
+      role: isAdmin ? 'mobile_admin' : 'mobile_user',
       sub: Number(user.id),
-      phone: normalizeMobilePhone(user.phone)
+      phone: normalizeMobilePhone(user.phone),
+      name: String(user.full_name || '').trim()
     },
     secret,
     MOBILE_TOKEN_TTL_SECONDS
@@ -66,6 +68,7 @@ function sanitizeUser(row) {
     fullName: row.full_name,
     phone: row.phone,
     email: row.email,
+    role: row.role === 'admin' ? 'admin' : 'user',
     dob: row.dob || '',
     gender: row.gender || '',
     maritalStatus: row.marital_status || '',
@@ -93,13 +96,49 @@ function requireMobileAuth(req, res, next) {
 
   const token = authHeader.slice(7).trim();
   const payload = verifyToken(token, secret);
-  if (!payload || payload.role !== 'mobile_user' || !Number.isFinite(Number(payload.sub))) {
+  if (
+    !payload ||
+    (payload.role !== 'mobile_user' && payload.role !== 'mobile_admin') ||
+    !Number.isFinite(Number(payload.sub))
+  ) {
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
 
   req.mobileUser = {
     id: Number(payload.sub),
-    phone: normalizeMobilePhone(payload.phone)
+    phone: normalizeMobilePhone(payload.phone),
+    role: payload.role === 'mobile_admin' ? 'admin' : 'user',
+    name: payload.name || ''
+  };
+  next();
+}
+
+// Accepts either web /leads admin token (role='admin') or mobile admin token (role='mobile_admin')
+function requireCallingAdminAuth(req, res, next) {
+  const secret = getSigningSecret();
+  if (!secret) {
+    return res.status(503).json({ error: 'Authentication is not configured on the server.' });
+  }
+
+  const authHeader = String(req.headers.authorization ?? '');
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Admin authentication required.' });
+  }
+
+  const token = authHeader.slice(7).trim();
+  const payload = verifyToken(token, secret);
+  if (!payload) {
+    return res.status(401).json({ error: 'Invalid or expired session. Please sign in again.' });
+  }
+
+  if (payload.role !== 'admin' && payload.role !== 'mobile_admin') {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+
+  req.callingAdmin = {
+    role: payload.role,
+    id: payload.sub || null,
+    name: payload.name || 'Shivam Mishra'
   };
   next();
 }
@@ -142,5 +181,7 @@ module.exports = {
   signMobileToken,
   sanitizeUser,
   requireMobileAuth,
+  requireCallingAdminAuth,
   createSimpleRateLimiter
 };
+

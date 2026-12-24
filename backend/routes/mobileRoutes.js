@@ -25,7 +25,7 @@ const { sendTelegramMessage } = require('../services/telegram');
 const { escapeHtml } = require('../services/leadTemplates');
 
 const USER_SELECT_COLS = `
-  id, full_name, phone, email, dob, gender, marital_status, nationality,
+  id, full_name, phone, email, role, dob, gender, marital_status, nationality,
   employment_type, monthly_income, company_name, designation,
   is_verified, notifications_enabled, created_at
 `;
@@ -613,3 +613,4 @@ function createMobileRouter(pool) {
 }
 
 module.exports = { createMobileRouter };
+

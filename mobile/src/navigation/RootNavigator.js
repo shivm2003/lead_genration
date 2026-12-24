@@ -11,6 +11,7 @@ import ApplicationDetailsScreen from '../screens/application/ApplicationDetailsS
 import EnquiryTrackingScreen from '../screens/application/EnquiryTrackingScreen';
 import ReferEarnScreen from '../screens/referral/ReferEarnScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
+import AdminCallingScreen from '../screens/admin/AdminCallingScreen';
 import HelpSupportScreen from '../screens/support/HelpSupportScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
 import { colors } from '../theme/colors';
@@ -39,6 +40,7 @@ export default function RootNavigator() {
           <Stack.Screen name="EnquiryTracking" component={EnquiryTrackingScreen} />
           <Stack.Screen name="ReferEarn" component={ReferEarnScreen} />
           <Stack.Screen name="Profile" component={ProfileScreen} />
+          <Stack.Screen name="AdminCalling" component={AdminCallingScreen} />
           <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         </Stack.Navigator>

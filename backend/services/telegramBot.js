@@ -3,13 +3,18 @@ const {
   escapeHtml,
   formatTimestampIST,
   formatStatusLabel,
+  formatCallingStatusLabel,
   normalizeLeadForDisplay,
   buildFollowUpReminderHtml,
   buildLeadActionKeyboard,
   buildStatusPickerKeyboard,
-  buildLoanTypePickerKeyboard
+  buildLoanTypePickerKeyboard,
+  buildCallingFollowUpHtml,
+  buildCallingActionKeyboard,
+  buildCallingLoanTypeKeyboard
 } = require('./leadTemplates');
 const { ALLOWED_STATUSES, invalidateStatsCache } = require('./leadQueries');
+const { deliverLeadNotification } = require('./leadNotifier');
 const {
   getTelegramConfig,
   sendTelegramMessage,
@@ -18,6 +23,23 @@ const {
   answerCallbackQuery,
   getTelegramUpdates
 } = require('./telegram');
+
+const CALLING_ALLOWED_STATUSES = new Set([
+  'new',
+  'no_answer',
+  'follow_up',
+  'lead',
+  'rejected',
+  'not_interested'
+]);
+
+const CALLING_ACTIONS = new Set(['cst', 'cltmenu', 'clt', 'cfu', 'crem', 'cback']);
+
+const CALLING_SELECT_COLS = `
+  id, batch_id, full_name, phone, loan_type, loan_amount, city, pincode,
+  status, remarks, next_follow_up_at, converted_lead_id, assigned_to,
+  created_at, updated_at
+`;
 
 const LEAD_SELECT_COLS = `
   id, full_name, email, phone, loan_amount, purpose, address, pincode,
@@ -73,6 +95,11 @@ function extractLeadIdFromReplyPrompt(replyText) {
   return match ? Number.parseInt(match[1], 10) : null;
 }
 
+function extractCallingIdFromReplyPrompt(replyText) {
+  const match = String(replyText || '').match(/for Calling #(\d+):/i);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
 function buildHelpMessage() {
   return [
     '🤖 <b>Loansolutions CRM Bot Commands</b>',
@@ -85,7 +112,7 @@ function buildHelpMessage() {
     '• <code>/todo 24 Collect PAN &amp; Aadhaar</code> — Add to-do task',
     '• <code>/help</code> — Show this help guide',
     '',
-    '<i>Tip: Every lead alert &amp; follow-up reminder has 1-tap buttons to update status, loan type, remark, or reschedule right here.</i>'
+    '<i>Tip: Every lead alert &amp; calling follow-up reminder has 1-tap buttons to mark lead, reject, change loan type, add remark, or reschedule right here.</i>'
   ].join('\n');
 }
 
@@ -99,9 +126,18 @@ function createTelegramBot(pool, options = {}) {
   const editMarkupFn = options.editMarkupFn || editTelegramReplyMarkup;
   const answerCbFn = options.answerCbFn || answerCallbackQuery;
   const getUpdatesFn = options.getUpdatesFn || getTelegramUpdates;
+  const deliverLeadFn = options.deliverLeadFn || deliverLeadNotification;
 
   async function fetchLeadById(leadId) {
     const res = await pool.query(`SELECT ${LEAD_SELECT_COLS} FROM leads WHERE id = $1;`, [leadId]);
+    return res.rowCount > 0 ? res.rows[0] : null;
+  }
+
+  async function fetchCallingById(callingId) {
+    const res = await pool.query(
+      `SELECT ${CALLING_SELECT_COLS} FROM loan_solutions_calling_data WHERE id = $1;`,
+      [callingId]
+    );
     return res.rowCount > 0 ? res.rows[0] : null;
   }
 
@@ -109,6 +145,263 @@ function createTelegramBot(pool, options = {}) {
     const text = buildFollowUpReminderHtml(lead, { isCard: true });
     const replyMarkup = buildLeadActionKeyboard(lead);
     await editMsgFn(chatId, messageId, text, { config, replyMarkup });
+  }
+
+  async function refreshCallingCardMessage(chatId, messageId, row, config) {
+    const text = buildCallingFollowUpHtml(row, { isCard: true });
+    const replyMarkup = buildCallingActionKeyboard(row);
+    await editMsgFn(chatId, messageId, text, { config, replyMarkup });
+  }
+
+  async function handleCallingCallback(query, parts, config, actor) {
+    const chatId = query?.message?.chat?.id;
+    const messageId = query?.message?.message_id;
+    const action = parts[0];
+    const callingId = Number.parseInt(parts[1], 10);
+
+    if (!Number.isFinite(callingId) || callingId <= 0) {
+      await answerCbFn(query.id, 'Invalid calling action.', { config });
+      return;
+    }
+
+    if (action === 'cltmenu') {
+      await editMarkupFn(chatId, messageId, buildCallingLoanTypeKeyboard(callingId), { config });
+      await answerCbFn(query.id, 'Choose loan type', { config });
+      return;
+    }
+
+    if (action === 'cback') {
+      const row = await fetchCallingById(callingId);
+      if (row) {
+        await editMarkupFn(chatId, messageId, buildCallingActionKeyboard(row), { config });
+      }
+      await answerCbFn(query.id, '', { config });
+      return;
+    }
+
+    if (action === 'cst') {
+      const newStatus = String(parts[2] || '').toLowerCase();
+      if (!CALLING_ALLOWED_STATUSES.has(newStatus)) {
+        await answerCbFn(query.id, 'Unknown calling status.', { config, showAlert: true });
+        return;
+      }
+
+      if (newStatus === 'lead') {
+        const client = typeof pool.connect === 'function' ? await pool.connect() : null;
+        const db = client || pool;
+        let updatedRow = null;
+        let newlyCreatedLead = null;
+
+        try {
+          if (client) await client.query('BEGIN');
+          const prevRes = await db.query(
+            `SELECT ${CALLING_SELECT_COLS} FROM loan_solutions_calling_data WHERE id = $1${client ? ' FOR UPDATE' : ''};`,
+            [callingId]
+          );
+          if (prevRes.rowCount === 0) {
+            if (client) await client.query('ROLLBACK');
+            await answerCbFn(query.id, `Calling #C-${callingId} not found.`, { config, showAlert: true });
+            return;
+          }
+          const prev = prevRes.rows[0];
+          let convertedLeadId = prev.converted_lead_id;
+
+          if (!convertedLeadId) {
+            const leadRes = await db.query(
+              `
+                INSERT INTO leads (
+                  full_name, email, phone, loan_amount, purpose, address, pincode,
+                  status, remarks, assigned_to, source, telegram_next_retry_at
+                )
+                VALUES ($1, '', $2, $3, $4, $5, $6, 'qualified', $7, $8, 'calling_data', CURRENT_TIMESTAMP)
+                RETURNING id, full_name, email, phone, loan_amount, purpose, address, pincode,
+                          employment, promo_code, status, remarks, created_at, telegram_attempts;
+              `,
+              [
+                prev.full_name,
+                prev.phone,
+                prev.loan_amount || 0,
+                prev.loan_type || 'General',
+                prev.city || '',
+                prev.pincode || '',
+                prev.remarks || '',
+                actor
+              ]
+            );
+            newlyCreatedLead = leadRes.rows[0];
+            convertedLeadId = newlyCreatedLead.id;
+          } else {
+            await db.query(
+              `UPDATE leads SET purpose = $2, remarks = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+              [convertedLeadId, prev.loan_type || 'General', prev.remarks || '']
+            );
+          }
+
+          const updRes = await db.query(
+            `
+              UPDATE loan_solutions_calling_data
+              SET status = 'lead', converted_lead_id = $2, updated_at = CURRENT_TIMESTAMP
+              WHERE id = $1
+              RETURNING ${CALLING_SELECT_COLS};
+            `,
+            [callingId, convertedLeadId]
+          );
+          updatedRow = updRes.rows[0];
+
+          const noteText = newlyCreatedLead
+            ? `Status: ${formatCallingStatusLabel(prev.status)} → Lead · Converted to Lead #${convertedLeadId}`
+            : `Status: ${formatCallingStatusLabel(prev.status)} → Lead (Linked Lead #${convertedLeadId})`;
+          await db.query(
+            `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, $2, $3, $4);`,
+            [callingId, newlyCreatedLead ? 'converted' : 'status_change', noteText, actor]
+          );
+
+          if (client) await client.query('COMMIT');
+        } catch (err) {
+          if (client) await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          if (client && typeof client.release === 'function') client.release();
+        }
+
+        invalidateStatsCache();
+        if (newlyCreatedLead) {
+          try {
+            await deliverLeadFn(pool, newlyCreatedLead);
+          } catch (err) {
+            console.warn(`[TelegramBot] Alert failed for converted lead #${newlyCreatedLead.id}:`, err.message);
+          }
+        }
+
+        await answerCbFn(
+          query.id,
+          newlyCreatedLead
+            ? `✅ Converted to Lead #${newlyCreatedLead.id}!`
+            : `✅ Calling #C-${callingId} → Lead`,
+          { config }
+        );
+        await refreshCallingCardMessage(chatId, messageId, updatedRow, config);
+        return;
+      }
+
+      const prevRes = await pool.query(`SELECT status FROM loan_solutions_calling_data WHERE id = $1;`, [callingId]);
+      if (prevRes.rowCount === 0) {
+        await answerCbFn(query.id, `Calling #C-${callingId} not found.`, { config, showAlert: true });
+        return;
+      }
+      const prevStatus = String(prevRes.rows[0].status || 'new').toLowerCase();
+
+      const updatedRes = await pool.query(
+        `UPDATE loan_solutions_calling_data SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${CALLING_SELECT_COLS};`,
+        [callingId, newStatus]
+      );
+      const row = updatedRes.rows[0];
+
+      if (prevStatus !== newStatus) {
+        await pool.query(
+          `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'status_change', $2, $3);`,
+          [callingId, `Status: ${formatCallingStatusLabel(prevStatus)} → ${formatCallingStatusLabel(newStatus)}`, actor]
+        );
+      }
+
+      await answerCbFn(query.id, `✅ Calling #C-${callingId} → ${formatCallingStatusLabel(newStatus)}`, { config });
+      await refreshCallingCardMessage(chatId, messageId, row, config);
+      return;
+    }
+
+    if (action === 'clt') {
+      const shortCode = String(parts[2] || '').toLowerCase();
+      const loanType = LOAN_TYPE_SHORT_MAP[shortCode];
+      if (!loanType) {
+        await answerCbFn(query.id, 'Unknown loan type.', { config, showAlert: true });
+        return;
+      }
+
+      const prevRes = await pool.query(
+        `SELECT loan_type, converted_lead_id FROM loan_solutions_calling_data WHERE id = $1;`,
+        [callingId]
+      );
+      if (prevRes.rowCount === 0) {
+        await answerCbFn(query.id, `Calling #C-${callingId} not found.`, { config, showAlert: true });
+        return;
+      }
+      const prevType = prevRes.rows[0].loan_type || 'General';
+      const convertedLeadId = prevRes.rows[0].converted_lead_id;
+
+      const updatedRes = await pool.query(
+        `UPDATE loan_solutions_calling_data SET loan_type = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${CALLING_SELECT_COLS};`,
+        [callingId, loanType]
+      );
+      const row = updatedRes.rows[0];
+
+      if (convertedLeadId) {
+        await pool.query(
+          `UPDATE leads SET purpose = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+          [convertedLeadId, loanType]
+        );
+        invalidateStatsCache();
+      }
+
+      if (prevType !== loanType) {
+        await pool.query(
+          `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'status_change', $2, $3);`,
+          [callingId, `Loan Type: ${prevType} → ${loanType}`, actor]
+        );
+      }
+
+      await answerCbFn(query.id, `✅ Calling #C-${callingId} → ${loanType}`, { config });
+      await refreshCallingCardMessage(chatId, messageId, row, config);
+      return;
+    }
+
+    if (action === 'cfu') {
+      const code = parts[2];
+      const nextDate = computeQuickFollowUpDate(code);
+      if (!nextDate) {
+        await answerCbFn(query.id, 'Invalid follow-up option.', { config });
+        return;
+      }
+
+      const updatedRes = await pool.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET status = 'follow_up',
+              next_follow_up_at = $2,
+              follow_up_reminded_for = NULL,
+              follow_up_reminded_at = NULL,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1
+          RETURNING ${CALLING_SELECT_COLS};
+        `,
+        [callingId, nextDate.toISOString()]
+      );
+      if (updatedRes.rowCount === 0) {
+        await answerCbFn(query.id, `Calling #C-${callingId} not found.`, { config, showAlert: true });
+        return;
+      }
+      const row = updatedRes.rows[0];
+
+      await pool.query(
+        `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'follow_up', $2, $3);`,
+        [callingId, `Follow-up rescheduled to ${formatTimestampIST(nextDate)}`, actor]
+      );
+
+      await answerCbFn(query.id, `⏰ Scheduled: ${formatTimestampIST(nextDate)}`, { config });
+      await refreshCallingCardMessage(chatId, messageId, row, config);
+      return;
+    }
+
+    if (action === 'crem') {
+      await answerCbFn(query.id, 'Reply with your remark.', { config });
+      await sendFn(
+        `📝 Reply to this message with your remark for Calling #${callingId}:`,
+        {
+          config,
+          chatId,
+          replyMarkup: { force_reply: true, selective: true }
+        }
+      );
+    }
   }
 
   async function handleCallbackQuery(query, config) {
@@ -123,6 +416,12 @@ function createTelegramBot(pool, options = {}) {
 
     const parts = data.split(':');
     const action = parts[0];
+
+    if (CALLING_ACTIONS.has(action)) {
+      await handleCallingCallback(query, parts, config, actor);
+      return;
+    }
+
     const leadId = Number.parseInt(parts[1], 10);
 
     if (!Number.isFinite(leadId) || leadId <= 0) {
@@ -277,7 +576,38 @@ function createTelegramBot(pool, options = {}) {
       return;
     }
 
-    // 1. Check ForceReply remark prompt
+    // 1. Check ForceReply remark prompt for Calling data
+    const replyCallingId = extractCallingIdFromReplyPrompt(msg?.reply_to_message?.text);
+    if (replyCallingId && !text.startsWith('/')) {
+      const callingRow = await fetchCallingById(replyCallingId);
+      if (!callingRow) {
+        await sendFn(`⚠️ Calling #C-${replyCallingId} not found.`, { config, chatId });
+        return;
+      }
+      const trimmedRemark = text.slice(0, 4000);
+      await pool.query(
+        `UPDATE loan_solutions_calling_data SET remarks = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+        [replyCallingId, trimmedRemark]
+      );
+      if (callingRow.converted_lead_id) {
+        await pool.query(
+          `UPDATE leads SET remarks = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+          [callingRow.converted_lead_id, trimmedRemark]
+        );
+        invalidateStatsCache();
+      }
+      await pool.query(
+        `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'remark', $2, $3);`,
+        [replyCallingId, trimmedRemark, actor]
+      );
+      await sendFn(
+        `✅ Remark saved for <b>Calling #C-${replyCallingId}</b>:\n<i>${escapeHtml(trimmedRemark)}</i>`,
+        { config, chatId }
+      );
+      return;
+    }
+
+    // 2. Check ForceReply remark prompt for Leads
     const replyLeadId = extractLeadIdFromReplyPrompt(msg?.reply_to_message?.text);
     if (replyLeadId && !text.startsWith('/')) {
       const lead = await fetchLeadById(replyLeadId);
@@ -549,6 +879,7 @@ module.exports = {
   computeQuickFollowUpDate,
   parseIstDateTimeInput,
   extractLeadIdFromReplyPrompt,
+  extractCallingIdFromReplyPrompt,
   createTelegramBot
 };
 

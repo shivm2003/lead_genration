@@ -16,6 +16,15 @@ const STATUS_LABEL_MAP = {
   closed: 'Closed'
 };
 
+const CALLING_STATUS_LABEL_MAP = {
+  new: 'New',
+  no_answer: 'No Answer / Busy',
+  follow_up: 'Following',
+  lead: 'Lead',
+  rejected: 'Rejected',
+  not_interested: 'Not Interested'
+};
+
 const PRIORITY_BADGE_MAP = {
   low: '🟢 Low',
   medium: '🔵 Medium',
@@ -89,6 +98,11 @@ function normalizePhoneForWhatsApp(phone) {
 function formatStatusLabel(status) {
   const key = cleanField(status).toLowerCase() || 'pending';
   return STATUS_LABEL_MAP[key] || (key.charAt(0).toUpperCase() + key.slice(1));
+}
+
+function formatCallingStatusLabel(status) {
+  const key = cleanField(status).toLowerCase() || 'new';
+  return CALLING_STATUS_LABEL_MAP[key] || (key.charAt(0).toUpperCase() + key.slice(1));
 }
 
 function formatPriorityBadge(priority) {
@@ -317,6 +331,105 @@ function buildLoanTypePickerKeyboard(leadId) {
   };
 }
 
+function buildCallingFollowUpHtml(row = {}, options = {}) {
+  const id = row.id ?? '';
+  const name = cleanField(row.full_name ?? row.fullName) || 'Unknown';
+  const phone = cleanField(row.phone);
+  const waDigits = normalizePhoneForWhatsApp(phone);
+  const waUrl = waDigits ? `https://wa.me/${waDigits}` : '';
+  const loanType = cleanField(row.loan_type ?? row.loanType) || 'General';
+  const status = cleanField(row.status).toLowerCase() || 'new';
+  const remarks = cleanField(row.remarks);
+  const city = cleanField(row.city);
+  const pincode = cleanField(row.pincode);
+  const location = city && pincode ? `${city} - ${pincode}` : (city || pincode);
+  const loanAmount = row.loan_amount ?? row.loanAmount;
+  const convertedLeadId = row.converted_lead_id ?? row.convertedLeadId ?? null;
+  const nextFollowUpAt = row.next_follow_up_at ?? row.nextFollowUpAt ?? null;
+  const scheduledText = nextFollowUpAt ? formatTimestampIST(nextFollowUpAt) : '';
+
+  const title = options.isCard
+    ? `📞 <b>CALLING CARD — #C-${escapeHtml(id)}</b>`
+    : `📞 <b>CALLING FOLLOW-UP — #C-${escapeHtml(id)}</b>`;
+
+  const lines = [
+    title,
+    '━━━━━━━━━━━━━━━━━━',
+    `👤 <b>Name:</b> ${escapeHtml(clipText(name, 200))}`
+  ];
+
+  if (phone) lines.push(`📱 <b>Phone:</b> <code>${escapeHtml(clipText(phone, 60))}</code>`);
+  if (waUrl) lines.push(`💬 <b>WhatsApp:</b> <a href="${escapeHtml(waUrl)}">Open Chat</a>`);
+  lines.push(`📋 <b>Loan Type:</b> ${escapeHtml(clipText(loanType, 100))}`);
+  if (loanAmount && Number(loanAmount) > 0) {
+    lines.push(`💰 <b>Amount:</b> ${escapeHtml(formatIndianAmount(loanAmount))}`);
+  }
+  if (location) lines.push(`📍 <b>Location:</b> ${escapeHtml(clipText(location, 200))}`);
+  lines.push(`📊 <b>Status:</b> ${escapeHtml(formatCallingStatusLabel(status))}`);
+  if (convertedLeadId) {
+    lines.push(`🔗 <b>Converted Lead:</b> #${escapeHtml(convertedLeadId)}`);
+  }
+  lines.push('━━━━━━━━━━━━━━━━━━');
+  if (remarks) {
+    lines.push(`📝 <b>Remark:</b> ${escapeHtml(clipText(remarks, 500))}`);
+  }
+  if (scheduledText) {
+    lines.push(`🕒 <b>Scheduled:</b> ${escapeHtml(scheduledText)}`);
+  }
+  lines.push('');
+  lines.push('<i>Tap a button below to update this calling record.</i>');
+
+  return truncateTelegramText(lines.join('\n'));
+}
+
+function buildCallingActionKeyboard(row) {
+  const id = row?.id;
+  if (!id || !/^\d+$/.test(String(id))) return null;
+  const waDigits = normalizePhoneForWhatsApp(row?.phone);
+
+  const row1 = [];
+  if (waDigits) {
+    row1.push({ text: '💬 WhatsApp', url: `https://wa.me/${waDigits}` });
+  }
+  row1.push({ text: '✅ Mark Lead', callback_data: `cst:${id}:lead` });
+  row1.push({ text: '❌ Reject', callback_data: `cst:${id}:rejected` });
+
+  const row2 = [
+    { text: '📋 Loan Type', callback_data: `cltmenu:${id}` },
+    { text: '⏰ +2h', callback_data: `cfu:${id}:2h` },
+    { text: '📅 Tmrw 11AM', callback_data: `cfu:${id}:tmrw` }
+  ];
+
+  const row3 = [
+    { text: '📝 Add Remark', callback_data: `crem:${id}` }
+  ];
+
+  return { inline_keyboard: [row1, row2, row3] };
+}
+
+function buildCallingLoanTypeKeyboard(callingId) {
+  return {
+    inline_keyboard: [
+      [
+        { text: '🏠 Home Loan', callback_data: `clt:${callingId}:hl` },
+        { text: '👤 Personal Loan', callback_data: `clt:${callingId}:pl` }
+      ],
+      [
+        { text: '💼 Business Loan', callback_data: `clt:${callingId}:bl` },
+        { text: '🏢 LAP', callback_data: `clt:${callingId}:lap` }
+      ],
+      [
+        { text: '🚗 Vehicle Loan', callback_data: `clt:${callingId}:vl` },
+        { text: '🎓 Education Loan', callback_data: `clt:${callingId}:el` }
+      ],
+      [
+        { text: '✨ Gold Loan', callback_data: `clt:${callingId}:gl` },
+        { text: '← Back', callback_data: `cback:${callingId}` }
+      ]
+    ]
+  };
+}
+
 function buildLeadShareTemplates(lead) {
   const d = normalizeLeadForDisplay(lead);
   const ref = d.id !== '' ? `#${d.id}` : 'N/A';
@@ -372,11 +485,13 @@ function buildLeadShareTemplates(lead) {
 module.exports = {
   TELEGRAM_MAX_LENGTH,
   STATUS_LABEL_MAP,
+  CALLING_STATUS_LABEL_MAP,
   LOAN_TYPE_SHORT_MAP,
   escapeHtml,
   formatIndianAmount,
   formatTimestampIST,
   formatStatusLabel,
+  formatCallingStatusLabel,
   normalizePhoneForWhatsApp,
   normalizeLeadForDisplay,
   truncateTelegramText,
@@ -385,5 +500,8 @@ module.exports = {
   buildLeadActionKeyboard,
   buildStatusPickerKeyboard,
   buildLoanTypePickerKeyboard,
+  buildCallingFollowUpHtml,
+  buildCallingActionKeyboard,
+  buildCallingLoanTypeKeyboard,
   buildLeadShareTemplates
 };

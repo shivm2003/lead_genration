@@ -96,9 +96,13 @@ const initializeDatabase = async () => {
       designation VARCHAR(120),
       is_verified BOOLEAN NOT NULL DEFAULT TRUE,
       notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      role VARCHAR(20) NOT NULL DEFAULT 'user',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+
+    ALTER TABLE loan_solutions_users
+    ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user';
 
     ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
@@ -151,6 +155,47 @@ const initializeDatabase = async () => {
       id SERIAL PRIMARY KEY,
       referrer_user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
       friend_email VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_calling_batches (
+      id SERIAL PRIMARY KEY,
+      file_name VARCHAR(255) NOT NULL,
+      total_rows INTEGER NOT NULL DEFAULT 0,
+      imported_rows INTEGER NOT NULL DEFAULT 0,
+      skipped_rows INTEGER NOT NULL DEFAULT 0,
+      duplicate_rows INTEGER NOT NULL DEFAULT 0,
+      uploaded_by VARCHAR(100) NOT NULL DEFAULT 'Shivam Mishra',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_calling_data (
+      id SERIAL PRIMARY KEY,
+      batch_id INTEGER REFERENCES loan_solutions_calling_batches(id) ON DELETE SET NULL,
+      full_name VARCHAR(255) NOT NULL,
+      phone VARCHAR(20) NOT NULL,
+      loan_type VARCHAR(100) NOT NULL DEFAULT 'General',
+      loan_amount NUMERIC,
+      city VARCHAR(150),
+      pincode VARCHAR(20),
+      status VARCHAR(30) NOT NULL DEFAULT 'new',
+      remarks TEXT NOT NULL DEFAULT '',
+      next_follow_up_at TIMESTAMP,
+      follow_up_reminded_at TIMESTAMP,
+      follow_up_reminded_for TIMESTAMP,
+      converted_lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+      assigned_to VARCHAR(100) DEFAULT 'Shivam Mishra',
+      created_by VARCHAR(100) DEFAULT 'Shivam Mishra',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_calling_notes (
+      id SERIAL PRIMARY KEY,
+      calling_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      note_type VARCHAR(30) NOT NULL DEFAULT 'remark',
+      content TEXT NOT NULL,
+      created_by VARCHAR(100) DEFAULT 'Shivam Mishra',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `;
@@ -215,6 +260,27 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_resets_phone
       ON loan_solutions_password_resets (phone, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_status
+      ON loan_solutions_calling_data (status);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_phone
+      ON loan_solutions_calling_data (phone);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_batch
+      ON loan_solutions_calling_data (batch_id);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_created
+      ON loan_solutions_calling_data (created_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_followup_due
+      ON loan_solutions_calling_data (next_follow_up_at)
+      WHERE next_follow_up_at IS NOT NULL
+        AND status = 'follow_up'
+        AND follow_up_reminded_for IS DISTINCT FROM next_follow_up_at;
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_notes_cid
+      ON loan_solutions_calling_notes (calling_id, created_at DESC);
   `;
 
   try {

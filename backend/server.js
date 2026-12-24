@@ -35,6 +35,8 @@ const {
   requireAdminAuth
 } = require('./middleware/adminAuth');
 const { createMobileRouter } = require('./routes/mobileRoutes');
+const { createCallingRouter } = require('./routes/callingRoutes');
+const { seedAdminUser } = require('./services/seedAdmin');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -49,6 +51,8 @@ const telegramBot = createTelegramBot(pool);
 
 // Mount real mobile app Auth & CRM routes (/api/auth/*, /api/mobile/*)
 app.use('/api', createMobileRouter(pool));
+// Mount admin Excel calling data routes (/api/admin/calling/*)
+app.use('/api', createCallingRouter(pool));
 
 function sanitizeAuthor(value) {
   return String(value ?? '').trim().slice(0, 100) || 'Admin';
@@ -797,6 +801,7 @@ async function startServer() {
   );
 
   await initializeDatabase();
+  await seedAdminUser(pool).catch((err) => console.error('[SeedAdmin] Error:', err.message));
   notificationWorker.start();
   followUpScheduler.start();
   telegramBot.start();
