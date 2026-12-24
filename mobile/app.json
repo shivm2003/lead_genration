@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Loan Solutions",
+    "slug": "loan-solutions",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F9FF",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.loansolutions.app"
+    },
+    "android": {
+      "package": "com.loansolutions.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#EAF4FF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "apiUrl": "https://lead-genration-1.onrender.com"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}
