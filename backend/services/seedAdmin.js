@@ -4,10 +4,10 @@ async function seedAdminUser(pool, env = process.env) {
   const adminName = String(env.MOBILE_ADMIN_NAME || 'Shivam Mishra').trim();
   const adminPhone = normalizeMobilePhone(env.MOBILE_ADMIN_PHONE || '9198496753');
   const adminEmail = String(env.MOBILE_ADMIN_EMAIL || 'loansolutions2026@gmail.com').trim().toLowerCase();
-  const adminPassword = String(env.MOBILE_ADMIN_PASSWORD || '');
+  const adminPassword = String(env.ADMIN_PASSWORD || '');
 
   if (!adminPassword) {
-    console.warn('[SeedAdmin] MOBILE_ADMIN_PASSWORD not set; skipping admin user seed.');
+    console.warn('[SeedAdmin] ADMIN_PASSWORD not set; skipping admin user seed.');
     return { seeded: false, reason: 'missing_password' };
   }
 
@@ -56,3 +56,4 @@ async function seedAdminUser(pool, env = process.env) {
 }
 
 module.exports = { seedAdminUser };
+

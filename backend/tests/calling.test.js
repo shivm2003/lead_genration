@@ -190,7 +190,7 @@ test('seedAdminUser creates admin with role=admin and skips gracefully without p
     MOBILE_ADMIN_PHONE: '9198496753',
     MOBILE_ADMIN_NAME: 'Shivam Mishra',
     MOBILE_ADMIN_EMAIL: 'admin@example.com',
-    MOBILE_ADMIN_PASSWORD: 'UnitTestOnlyPassword!1'
+    ADMIN_PASSWORD: 'UnitTestOnlyPassword!1'
   });
   assert.equal(seeded.seeded, true);
   assert.equal(seeded.created, true);
