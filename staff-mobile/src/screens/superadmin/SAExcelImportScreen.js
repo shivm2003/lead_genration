@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, Modal, StyleSheet } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
 import { SectionCard, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
-import { staffApi } from '../../services/staffApi';
+import { staffApi, API_BASE_URL } from '../../services/staffApi';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
@@ -108,6 +110,24 @@ export default function SAExcelImportScreen({ navigation }) {
     }
   };
 
+  const downloadErrorsCsv = async (batchId) => {
+    try {
+      const path = `${FileSystem.cacheDirectory}import-${batchId}-errors.csv`;
+      const dl = await FileSystem.downloadAsync(
+        `${API_BASE_URL}/api/staff/leads/import/${batchId}/errors.csv`,
+        path,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(dl.uri, { mimeType: 'text/csv', dialogTitle: 'Import Error Report' });
+      } else {
+        Alert.alert('Saved', dl.uri);
+      }
+    } catch (err) {
+      Alert.alert('Export Error', err.message);
+    }
+  };
+
   return (
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
@@ -190,7 +210,7 @@ export default function SAExcelImportScreen({ navigation }) {
               <Text style={staffStyles.modalTitle}>Import #{errorsModal.batchId} Errors</Text>
               <TouchableOpacity onPress={() => setErrorsModal({ open: false, batchId: null, rows: [] })}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 380 }}>
+            <ScrollView style={{ maxHeight: 340 }}>
               {errorsModal.rows.map((e) => (
                 <View key={e.id} style={styles.histRow}>
                   <Text style={styles.histTitle}>Row {e.row_number} ({e.column_name})</Text>
@@ -198,6 +218,12 @@ export default function SAExcelImportScreen({ navigation }) {
                 </View>
               ))}
             </ScrollView>
+            <GradientButton
+              title="Export Error Report (.csv)"
+              onPress={() => downloadErrorsCsv(errorsModal.batchId)}
+              height={44}
+              style={{ marginTop: 10 }}
+            />
           </View>
         </View>
       </Modal>

@@ -37,3 +37,4 @@
 - `https://wa.me/...` records **WhatsApp launch only** (not message delivery or read receipt).
 - Push notifications (FCM/APNs) require Firebase/EAS credentials; in-app notifications are live.
 - Push `main` to GitHub/Render so production serves `/api/staff/*`, and configure `eas init` inside `staff-mobile/` to build the Android `.apk`.
+

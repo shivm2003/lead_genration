@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, Linking, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, Alert, Linking, AppState, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -11,6 +11,10 @@ import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
 const STATUSES = ['new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const CALL_OUTCOMES = [
+  'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
+  'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
+];
 
 export default function AdminLeadDetailsScreen({ navigation, route }) {
   const { token, isSuperAdmin } = useStaffAuth();
@@ -22,6 +26,14 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   const [reason, setReason] = useState('');
   const [fuDate, setFuDate] = useState('');
   const [fuTime, setFuTime] = useState('11:00');
+  const pendingCallRef = useRef(null);
+  const [outcomeModal, setOutcomeModal] = useState(null);
+  const [outcome, setOutcome] = useState('CONNECTED');
+  const [outcomeNotes, setOutcomeNotes] = useState('');
+  const [waOpen, setWaOpen] = useState(false);
+  const [templates, setTemplates] = useState([]);
+  const [selectedTpl, setSelectedTpl] = useState(null);
+  const [waMessage, setWaMessage] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -37,6 +49,19 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   }, [token, leadId]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && pendingCallRef.current) {
+        const info = pendingCallRef.current;
+        pendingCallRef.current = null;
+        setOutcome('CONNECTED');
+        setOutcomeNotes('');
+        setOutcomeModal(info);
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const updateStatus = async () => {
     try {
@@ -78,9 +103,57 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   const callNow = async () => {
     try {
       const res = await staffApi.initiateCall(token, leadId, `${leadId}-${Math.floor(Date.now() / 5000)}`);
+      pendingCallRef.current = { callEventId: res.callEventId };
       await Linking.openURL(res.dialUrl);
     } catch (err) {
+      pendingCallRef.current = null;
       Alert.alert('Call Failed', err.message);
+    }
+  };
+
+  const submitOutcome = async () => {
+    if (!outcomeModal) return;
+    try {
+      await staffApi.recordCallOutcome(token, outcomeModal.callEventId, { outcome, notes: outcomeNotes });
+      setOutcomeModal(null);
+      Alert.alert('Saved', 'Call outcome recorded.');
+      load();
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const openWa = async () => {
+    setWaOpen(true);
+    setSelectedTpl(null);
+    setWaMessage(`Hello ${detail?.lead?.fullName || 'Customer'}, greetings from Loan Solutions!`);
+    const r = await staffApi.getWhatsAppTemplates(token).catch(() => ({ templates: [] }));
+    setTemplates(r.templates || []);
+  };
+
+  const pickTpl = async (tpl) => {
+    setSelectedTpl(tpl);
+    try {
+      const res = await staffApi.prepareWhatsAppMessage(token, leadId, tpl.id);
+      setWaMessage(res.message);
+    } catch (err) {
+      Alert.alert('Template Error', err.message);
+    }
+  };
+
+  const sendWa = async () => {
+    try {
+      const res = await staffApi.logWhatsAppActivity(token, {
+        leadId,
+        templateId: selectedTpl?.id || null,
+        templateVersion: selectedTpl?.version || null,
+        message: waMessage.trim(),
+      });
+      setWaOpen(false);
+      await Linking.openURL(res.waUrl);
+      load();
+    } catch (err) {
+      Alert.alert('WhatsApp Error', err.message);
     }
   };
 
@@ -101,7 +174,11 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
         <View style={[staffStyles.row, { marginTop: 10 }]}>
           <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.navy }]} onPress={callNow}>
             <Ionicons name="call" size={14} color={colors.white} />
-            <Text style={[staffStyles.actionTxt, { color: colors.white }]}>Call Customer</Text>
+            <Text style={[staffStyles.actionTxt, { color: colors.white }]}>Call</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#12B76A' }]} onPress={openWa}>
+            <Ionicons name="logo-whatsapp" size={14} color={colors.white} />
+            <Text style={[staffStyles.actionTxt, { color: colors.white }]}>WhatsApp</Text>
           </TouchableOpacity>
           {isSuperAdmin && (
             <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint }]} onPress={() => navigation.navigate('SAIndividualAssign', { lead })}>
@@ -152,6 +229,47 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
           </View>
         ))}
       </SectionCard>
+
+      <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Record Call Outcome</Text>
+              <TouchableOpacity onPress={() => setOutcomeModal(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {CALL_OUTCOMES.map((o) => (
+                <TouchableOpacity key={o} style={[staffStyles.chip, outcome === o && staffStyles.chipActive]} onPress={() => setOutcome(o)}>
+                  <Text style={[staffStyles.chipText, outcome === o && staffStyles.chipTextActive]}>{o.replace(/_/g, ' ')}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput style={[staffStyles.input, staffStyles.textarea, { marginTop: 8 }]} multiline value={outcomeNotes} onChangeText={setOutcomeNotes} placeholder="Call notes…" />
+            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={waOpen} transparent animationType="slide" onRequestClose={() => setWaOpen(false)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Send WhatsApp</Text>
+              <TouchableOpacity onPress={() => setWaOpen(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={staffStyles.disclaimer}>Opening WhatsApp logs launch activity only — not delivery or read status.</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
+              {templates.map((t) => (
+                <TouchableOpacity key={t.id} style={[staffStyles.chip, selectedTpl?.id === t.id && staffStyles.chipActive]} onPress={() => pickTpl(t)}>
+                  <Text style={[staffStyles.chipText, selectedTpl?.id === t.id && staffStyles.chipTextActive]}>{t.template_name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TextInput style={[staffStyles.input, { height: 120, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={waMessage} onChangeText={setWaMessage} />
+            <GradientButton title="Open WhatsApp" onPress={sendWa} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
     </ScreenShell>
   );
 }

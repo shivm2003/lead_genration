@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Switch, Alert, StyleSheet } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
@@ -21,6 +21,7 @@ export function SAMoreMenuScreen({ navigation }) {
     { key: 'SAWhatsAppTemplates', icon: 'logo-whatsapp', title: 'WhatsApp Templates', sub: 'Variables, categories & version history' },
     { key: 'SAAnalytics', icon: 'bar-chart', title: 'Performance Analytics', sub: 'Employee comparison & Excel export' },
     { key: 'SAFollowUps', icon: 'alarm', title: 'Follow-Up Monitoring', sub: 'Today, overdue & cross-admin queue' },
+    { key: 'SAReassign', icon: 'swap-horizontal', title: 'Reassign Leads', sub: 'Move leads between admins with reason & audit' },
     { key: 'SAAutoAssignSettings', icon: 'options', title: 'Auto-Assignment Rules', sub: 'Algorithm, capacity & heartbeat thresholds' },
     { key: 'SAAuditLogs', icon: 'shield-checkmark', title: 'System Audit Logs', sub: 'Immutable admin & Super Admin actions' },
     { key: 'SASettings', icon: 'settings', title: 'System Settings', sub: 'Tracking, intervals & permissions' },
@@ -202,6 +203,14 @@ export function SAFollowUpsScreen({ navigation }) {
           <Text style={styles.menuTitle}>{f.customer_name} (+91 {f.phone})</Text>
           <Text style={styles.sub}>Admin: {f.admin_name} · {f.scheduled_date} {f.scheduled_time} IST</Text>
           {f.notes ? <Text style={styles.sub}>{f.notes}</Text> : null}
+          {bucket === 'overdue' && (
+            <TouchableOpacity
+              style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint, marginTop: 8 }]}
+              onPress={() => navigation.navigate('SAReassign', { preselectLeadId: f.lead_id })}
+            >
+              <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>Reassign Overdue Lead</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ))}
     </ScreenShell>
