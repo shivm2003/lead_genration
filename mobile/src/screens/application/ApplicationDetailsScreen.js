@@ -16,6 +16,7 @@ import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
 import { api } from '../../services/api';
+import { useAuth } from '../../services/authContext';
 import { useApplications } from '../../services/applicationsContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
@@ -33,7 +34,8 @@ const STEPPER = [
 ];
 
 export default function ApplicationDetailsScreen({ navigation, route }) {
-  const { addApplication } = useApplications();
+  const { token } = useAuth();
+  const { refresh } = useApplications();
   const draft = route.params?.draft || {};
 
   const formatDob = (text) => {
@@ -67,36 +69,41 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
 
   const handleSubmit = async () => {
     setSubmitting(true);
-    let refNo = `LS${new Date().getFullYear()}${String(Math.floor(100000 + Math.random() * 899999))}`;
     try {
-      // Sends directly to your existing POST /api/leads endpoint (triggers Telegram alert!)
-      const numericAmount = String(draft.amount || '500000').replace(/[^0-9.]/g, '') || '500000';
-      const res = await api.submitLead({
-        fullName: draft.fullName || 'Mobile Applicant',
-        email: draft.email || '',
-        phone: draft.phone || '0000000000',
-        loanAmount: numericAmount,
-        purpose: draft.loanType || 'Home Loan',
-        city: '',
-        pincode: '000000',
-        employment: employmentType || '',
-        promoCode: '',
+      const res = await api.submitApplication(token, {
+        fullName: draft.fullName,
+        email: draft.email,
+        phone: draft.phone,
+        loanType: draft.loanType,
+        amount: draft.amount,
+        dob,
+        gender,
+        maritalStatus,
+        nationality,
+        employmentType,
+        monthlyIncome,
+        companyName,
+        designation,
+        propertyType,
+        propertyValue,
+        hasExistingEmi,
+        existingEmiAmount: existingEmiAmt,
       });
-      if (res?.leadId) {
-        refNo = `LS${new Date().getFullYear()}${String(res.leadId).padStart(6, '0')}`;
-      }
-      addApplication({ id: refNo, loanType: draft.loanType || 'Home Loan', amount: draft.amount || '₹ 5,00,000' });
-    } catch {
-      addApplication({ id: refNo, loanType: draft.loanType || 'Home Loan', amount: draft.amount || '₹ 5,00,000' });
-      Alert.alert('Saved Locally', 'Unable to reach the server right now. Your enquiry is saved in My Applications.');
+
+      await refresh();
+      navigation.navigate('EnquiryTracking', {
+        leadId: res.leadId,
+        refNo: res.refNo,
+        loanCategory: res.loanCategory || draft.loanType,
+      });
+    } catch (err) {
+      Alert.alert(
+        'Submission Failed',
+        err.message || 'Unable to submit your application right now. Please check your internet connection and try again.'
+      );
     } finally {
       setSubmitting(false);
     }
-
-    navigation.navigate('EnquiryTracking', {
-      refNo,
-      loanCategory: draft.loanType || 'Home Loan',
-    });
   };
 
   return (

@@ -18,6 +18,7 @@ import GradientButton from '../../components/GradientButton';
 import InfoBanner from '../../components/InfoBanner';
 import { LOAN_AMOUNT_OPTIONS } from '../../data/staticData';
 import { api } from '../../services/api';
+import { useAuth } from '../../services/authContext';
 import { useApplications } from '../../services/applicationsContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
@@ -25,7 +26,8 @@ import { radii, shadows } from '../../theme/spacing';
 const REF_LOAN_TYPES = ['Home Loan', 'Loan Against Property', 'Auto Loan', 'Personal Loan', 'Education Loan', 'Business Loan'];
 
 export default function ReferEarnScreen({ navigation, route }) {
-  const { addReferral } = useApplications();
+  const { token } = useAuth();
+  const { refresh } = useApplications();
   const [mode, setMode] = useState(route.params?.initialTab === 'app' ? 'app' : 'loan');
 
   // Loan Refer form
@@ -40,35 +42,26 @@ export default function ReferEarnScreen({ navigation, route }) {
   const [loading, setLoading] = useState(false);
 
   const handleLoanRefer = async () => {
-    if (!friendName.trim() || friendPhone.replace(/\D/g, '').length < 10 || !loanType || !loanAmount) {
+    if (!friendName.trim() || friendPhone.replace(/\D/g, '').length !== 10 || !loanType || !loanAmount) {
       Alert.alert('Missing Details', 'Please fill in all required referral fields.');
       return;
     }
     setLoading(true);
     try {
-      const numericAmt = loanAmount.replace(/[^0-9.]/g, '') || '500000';
-      await api.submitLead({
-        fullName: friendName.trim(),
-        phone: friendPhone.trim(),
-        email: '',
-        loanAmount: numericAmt,
-        purpose: loanType,
-        pincode: '000000',
-        promoCode: 'REFERRAL',
+      await api.submitReferral(token, {
+        friendName: friendName.trim(),
+        friendPhone: friendPhone.trim(),
+        loanType,
+        loanAmount,
       });
-      addReferral({ name: friendName.trim(), loanType, amount: loanAmount });
-      Alert.alert('Referral Submitted!', 'Thank you! We will contact your friend and notify you on updates.');
+      await refresh();
+      Alert.alert('Referral Submitted!', 'Thank you! Your referral is now tracked under Referral Leads.');
       setFriendName('');
       setFriendPhone('');
       setLoanType('');
       setLoanAmount('');
-    } catch {
-      addReferral({ name: friendName.trim(), loanType, amount: loanAmount });
-      Alert.alert('Referral Saved', 'Thank you for referring! It is now visible under Referral Leads.');
-      setFriendName('');
-      setFriendPhone('');
-      setLoanType('');
-      setLoanAmount('');
+    } catch (err) {
+      Alert.alert('Submission Failed', err.message || 'Unable to submit referral right now.');
     } finally {
       setLoading(false);
     }
@@ -81,23 +74,23 @@ export default function ReferEarnScreen({ navigation, route }) {
     }
     setLoading(true);
     try {
-      await api.sendAppInvite(null, { friendEmail: friendEmail.trim() });
-      Alert.alert('Invitation Sent!', `An app invite has been sent to ${friendEmail.trim()}.`);
-    } catch {
-      Alert.alert('Invitation Ready!', `Share Loan Solutions with ${friendEmail.trim()}.`);
-    } finally {
+      await api.sendAppInvite(token, { friendEmail: friendEmail.trim() });
+      Alert.alert('Invitation Sent!', `Your app invitation for ${friendEmail.trim()} has been recorded.`);
       setFriendEmail('');
+    } catch (err) {
+      Alert.alert('Invite Failed', err.message || 'Unable to send invitation right now.');
+    } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScreenShell>
+    <ScreenShell hasTabBar>
       <BrandHeader
         showBack
-        onBack={() => navigation.goBack()}
+        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeTab'))}
         showHome
-        onHome={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
+        onHome={() => navigation.navigate('HomeTab')}
       />
 
       {/* Dynamic Hero Matching Both Mockups */}

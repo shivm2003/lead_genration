@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 
-// Default points to your live Render backend; change for local testing (e.g. http://<LAN-IP>:3001)
+// Default points to your live Render backend; override via app.json extra.apiUrl for local testing
 export const API_BASE_URL =
   Constants.expoConfig?.extra?.apiUrl || 'https://lead-genration-1.onrender.com';
 
@@ -27,10 +27,11 @@ export const api = {
   register: (payload) => request('/api/auth/register', { method: 'POST', body: payload }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),
   forgotPassword: (payload) => request('/api/auth/forgot-password', { method: 'POST', body: payload }),
+  resetPassword: (payload) => request('/api/auth/reset-password', { method: 'POST', body: payload }),
   getMe: (token) => request('/api/mobile/me', { token }),
   updateMe: (token, payload) => request('/api/mobile/me', { method: 'PATCH', token, body: payload }),
   getApplications: (token) => request('/api/mobile/applications', { token }),
-  submitLead: (payload) => request('/api/leads', { method: 'POST', body: payload }),
+  getTracking: (token, id) => request(`/api/mobile/applications/${encodeURIComponent(id)}`, { token }),
   submitApplication: (token, payload) =>
     request('/api/mobile/applications', { method: 'POST', token, body: payload }),
   submitReferral: (token, payload) =>
@@ -38,4 +39,3 @@ export const api = {
   sendAppInvite: (token, payload) =>
     request('/api/mobile/app-invite', { method: 'POST', token, body: payload }),
 };
-

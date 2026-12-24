@@ -1,16 +1,48 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, TouchableOpacity, Image, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import InfoBanner from '../../components/InfoBanner';
-import { TRACKING_SAMPLE } from '../../data/staticData';
+import OutlineButton from '../../components/OutlineButton';
+import { api } from '../../services/api';
+import { useAuth } from '../../services/authContext';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
 export default function EnquiryTrackingScreen({ navigation, route }) {
-  const refNo = route.params?.refNo || TRACKING_SAMPLE.refNo;
-  const loanCategory = route.params?.loanCategory || TRACKING_SAMPLE.loanCategory;
+  const { token } = useAuth();
+  const lookupId = route.params?.leadId || route.params?.refNo;
+  const [tracking, setTracking] = useState(null);
+  const [loading, setLoading] = useState(Boolean(lookupId));
+  const [error, setError] = useState('');
+
+  const loadTracking = useCallback(async () => {
+    if (!lookupId || !token) {
+      setLoading(false);
+      setError('No application reference selected.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const data = await api.getTracking(token, lookupId);
+      setTracking(data.tracking || null);
+    } catch (err) {
+      setError(err.message || 'Unable to load tracking status.');
+    } finally {
+      setLoading(false);
+    }
+  }, [lookupId, token]);
+
+  useEffect(() => {
+    loadTracking();
+  }, [loadTracking]);
+
+  const refNo = tracking?.refNo || route.params?.refNo || '—';
+  const loanCategory = tracking?.loanCategory || route.params?.loanCategory || '—';
+  const steps = tracking?.steps || [];
+  const timeline = tracking?.timeline || [];
 
   return (
     <ScreenShell>
@@ -39,93 +71,110 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
       <View style={styles.refBanner}>
         <View style={styles.refHalf}>
           <Ionicons name="document-text" size={26} color={colors.bluePrimary} />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.refLabel}>Enquiry Reference No.</Text>
-            <Text style={styles.refValue}>{refNo}</Text>
+            <Text style={styles.refValue} numberOfLines={1}>{refNo}</Text>
           </View>
         </View>
         <View style={styles.refDiv} />
         <View style={styles.refHalf}>
           <Ionicons name="home" size={26} color={colors.bluePrimary} />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.refLabel}>Loan Category</Text>
-            <Text style={styles.refValue}>{loanCategory}</Text>
+            <Text style={styles.refValue} numberOfLines={1}>{loanCategory}</Text>
           </View>
         </View>
       </View>
 
-      {/* 4-Step Progress Stepper */}
-      <View style={styles.stepperCard}>
-        {TRACKING_SAMPLE.steps.map((s, idx) => (
-          <View key={idx} style={styles.stepItem}>
-            {idx < TRACKING_SAMPLE.steps.length - 1 && (
-              <View
-                style={[
-                  styles.stepLine,
-                  idx === 0 && { backgroundColor: colors.greenWhatsApp },
-                  idx === 1 && { backgroundColor: colors.bluePrimary },
-                ]}
-              />
-            )}
-            <View
-              style={[
-                styles.stepDot,
-                s.state === 'done' && { backgroundColor: idx === 0 ? colors.greenWhatsApp : colors.bluePrimary },
-                s.state === 'current' && { backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bluePrimary },
-              ]}
-            >
-              {s.state === 'done' ? (
-                <Ionicons name="checkmark" size={16} color={colors.white} />
-              ) : (
-                <Text style={[styles.stepNum, s.state === 'current' && { color: colors.bluePrimary }]}>{idx + 1}</Text>
-              )}
-            </View>
-            <Text style={styles.stepLabel}>{s.label}</Text>
-            {s.date ? <Text style={styles.stepDate}>{s.date}</Text> : null}
-          </View>
-        ))}
-      </View>
-
-      {/* Enquiry Timeline */}
-      <View style={styles.timelineCard}>
-        <View style={styles.timelineHeader}>
-          <Ionicons name="time-outline" size={20} color={colors.white} />
-          <Text style={styles.timelineHeaderText}>Enquiry Timeline</Text>
+      {loading ? (
+        <View style={styles.stateBox}>
+          <ActivityIndicator size="large" color={colors.bluePrimary} />
+          <Text style={styles.stateText}>Loading live status…</Text>
         </View>
-
-        <View style={{ padding: 12 }}>
-          {TRACKING_SAMPLE.timeline.map((item, idx) => {
-            const isCurrent = item.state === 'current';
-            const isDone = item.state === 'done';
-            return (
-              <View key={idx} style={[styles.tlRow, isCurrent && styles.tlRowActive]}>
-                <View style={styles.tlLeft}>
+      ) : error ? (
+        <View style={styles.stateBox}>
+          <Ionicons name="alert-circle-outline" size={32} color={colors.danger} />
+          <Text style={styles.stateText}>{error}</Text>
+          <OutlineButton title="Retry" onPress={loadTracking} height={38} style={{ marginTop: 10 }} />
+        </View>
+      ) : (
+        <>
+          {/* 4-Step Progress Stepper */}
+          <View style={styles.stepperCard}>
+            {steps.map((s, idx) => (
+              <View key={idx} style={styles.stepItem}>
+                {idx < steps.length - 1 && (
                   <View
                     style={[
-                      styles.tlDot,
-                      isDone && { backgroundColor: colors.greenWhatsApp },
-                      isCurrent && { backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bluePrimary },
-                      item.state === 'pending' && { backgroundColor: '#CBD5E1' },
+                      styles.stepLine,
+                      s.state === 'done' && { backgroundColor: idx === 0 ? colors.greenWhatsApp : colors.bluePrimary },
                     ]}
-                  >
-                    {isDone && <Ionicons name="checkmark" size={12} color={colors.white} />}
-                    {isCurrent && <View style={styles.tlInnerDot} />}
-                    {item.state === 'pending' && <Ionicons name="time-outline" size={12} color="#64748B" />}
-                  </View>
-                  {idx < TRACKING_SAMPLE.timeline.length - 1 && <View style={styles.tlLine} />}
+                  />
+                )}
+                <View
+                  style={[
+                    styles.stepDot,
+                    s.state === 'done' && { backgroundColor: idx === 0 ? colors.greenWhatsApp : colors.bluePrimary },
+                    s.state === 'current' && { backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bluePrimary },
+                  ]}
+                >
+                  {s.state === 'done' ? (
+                    <Ionicons name="checkmark" size={16} color={colors.white} />
+                  ) : (
+                    <Text style={[styles.stepNum, s.state === 'current' && { color: colors.bluePrimary }]}>{idx + 1}</Text>
+                  )}
                 </View>
-
-                <Text style={styles.tlTime}>{item.time}</Text>
-
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.tlTitle}>{item.title}</Text>
-                  <Text style={styles.tlDesc}>{item.desc}</Text>
-                </View>
+                <Text style={styles.stepLabel}>{s.label}</Text>
+                {s.date ? <Text style={styles.stepDate}>{s.date}</Text> : null}
               </View>
-            );
-          })}
-        </View>
-      </View>
+            ))}
+          </View>
+
+          {/* Enquiry Timeline */}
+          <View style={styles.timelineCard}>
+            <View style={styles.timelineHeader}>
+              <Ionicons name="time-outline" size={20} color={colors.white} />
+              <Text style={styles.timelineHeaderText}>Enquiry Timeline</Text>
+              <TouchableOpacity style={styles.refreshIcon} onPress={loadTracking}>
+                <Ionicons name="refresh" size={18} color={colors.white} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ padding: 12 }}>
+              {timeline.map((item, idx) => {
+                const isCurrent = item.state === 'current';
+                const isDone = item.state === 'done';
+                return (
+                  <View key={idx} style={[styles.tlRow, isCurrent && styles.tlRowActive]}>
+                    <View style={styles.tlLeft}>
+                      <View
+                        style={[
+                          styles.tlDot,
+                          isDone && { backgroundColor: colors.greenWhatsApp },
+                          isCurrent && { backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bluePrimary },
+                          item.state === 'pending' && { backgroundColor: '#CBD5E1' },
+                        ]}
+                      >
+                        {isDone && <Ionicons name="checkmark" size={12} color={colors.white} />}
+                        {isCurrent && <View style={styles.tlInnerDot} />}
+                        {item.state === 'pending' && <Ionicons name="time-outline" size={12} color="#64748B" />}
+                      </View>
+                      {idx < timeline.length - 1 && <View style={styles.tlLine} />}
+                    </View>
+
+                    <Text style={styles.tlTime}>{item.time}</Text>
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.tlTitle}>{item.title}</Text>
+                      <Text style={styles.tlDesc}>{item.desc}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </>
+      )}
 
       {/* Leading Partners + Contact Support */}
       <View style={styles.partnerStrip}>
@@ -175,7 +224,18 @@ const styles = StyleSheet.create({
   refHalf: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   refDiv: { width: 1, height: 34, backgroundColor: colors.divider, marginHorizontal: 8 },
   refLabel: { fontSize: 10.5, fontWeight: '600', color: colors.textSecondary },
-  refValue: { fontSize: 13, fontWeight: '800', color: colors.navy, marginTop: 2 },
+  refValue: { fontSize: 12.5, fontWeight: '800', color: colors.navy, marginTop: 2 },
+  stateBox: {
+    backgroundColor: colors.white,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    padding: 28,
+    alignItems: 'center',
+    marginTop: 12,
+    gap: 8,
+  },
+  stateText: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', fontWeight: '600' },
   stepperCard: {
     flexDirection: 'row',
     backgroundColor: colors.white,
@@ -225,7 +285,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  timelineHeaderText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  timelineHeaderText: { flex: 1, color: colors.white, fontSize: 15, fontWeight: '800' },
+  refreshIcon: { padding: 4 },
   tlRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -268,4 +329,3 @@ const styles = StyleSheet.create({
   },
   supportBtnText: { fontSize: 11, fontWeight: '700', color: colors.navy },
 });
-

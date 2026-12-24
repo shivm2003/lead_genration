@@ -39,17 +39,26 @@ export default function ProfileScreen({ navigation }) {
       Alert.alert('Name Required', 'Please enter your full name.');
       return;
     }
-    await updateUser({
-      fullName: editName.trim(),
-      email: editEmail.trim(),
-      phone: editPhone.trim(),
-    });
-    setEditOpen(false);
+    try {
+      await updateUser({
+        fullName: editName.trim(),
+        email: editEmail.trim(),
+        phone: editPhone.trim(),
+      });
+      setEditOpen(false);
+    } catch (err) {
+      Alert.alert('Update Failed', err.message || 'Unable to save profile changes.');
+    }
   };
 
-  const handleToggleNotif = (val) => {
+  const handleToggleNotif = async (val) => {
     setNotifEnabled(val);
-    updateUser({ notificationsEnabled: val });
+    try {
+      await updateUser({ notificationsEnabled: val });
+    } catch (err) {
+      setNotifEnabled(!val);
+      Alert.alert('Update Failed', err.message || 'Unable to save preference.');
+    }
   };
 
   const handleLogout = () => {
@@ -112,12 +121,12 @@ export default function ProfileScreen({ navigation }) {
   ];
 
   return (
-    <ScreenShell hasTabBar>
+    <ScreenShell>
       <BrandHeader
         showBack
-        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeTab'))}
+        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs', { screen: 'HomeTab' }))}
         showHome
-        onHome={() => navigation.navigate('HomeTab')}
+        onHome={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
       />
 
       {/* Hero Title + Avatar Art */}
@@ -151,14 +160,14 @@ export default function ProfileScreen({ navigation }) {
             resizeMode="cover"
           />
           <View style={{ flex: 1, paddingRight: 8 }}>
-            <Text style={styles.userName}>{user?.fullName || 'Shivam Mishra'}</Text>
+            <Text style={styles.userName}>{user?.fullName || 'User'}</Text>
             <View style={styles.userMetaRow}>
               <Ionicons name="mail" size={12} color={colors.bluePrimary} />
-              <Text style={styles.userMeta} numberOfLines={1}>{user?.email || 'shivam.mishra@example.com'}</Text>
+              <Text style={styles.userMeta} numberOfLines={1}>{user?.email || '—'}</Text>
             </View>
             <View style={styles.userMetaRow}>
               <Ionicons name="call" size={12} color={colors.bluePrimary} />
-              <Text style={styles.userMeta}>{user?.phone || '+91 98765 43210'}</Text>
+              <Text style={styles.userMeta}>{user?.phone ? `+91 ${String(user.phone).replace(/^\+?91\s?/, '')}` : '—'}</Text>
             </View>
           </View>
 

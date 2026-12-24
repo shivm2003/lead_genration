@@ -4,14 +4,8 @@ import { api } from './api';
 
 const TOKEN_KEY = 'ls_mobile_token';
 const USER_KEY = 'ls_mobile_user';
-
-const DEFAULT_DEMO_USER = {
-  fullName: 'Shivam Mishra',
-  email: 'shivam.mishra@example.com',
-  phone: '+91 98765 43210',
-  verified: true,
-  notificationsEnabled: true,
-};
+const LEGACY_APPS_KEY = 'ls_mobile_apps_v1';
+const LEGACY_REFS_KEY = 'ls_mobile_refs_v1';
 
 const AuthContext = createContext(null);
 
@@ -20,18 +14,66 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
+  const clearStorage = useCallback(async () => {
+    setToken(null);
+    setUser(null);
+    await Promise.all([
+      SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {}),
+      SecureStore.deleteItemAsync(USER_KEY).catch(() => {}),
+      SecureStore.deleteItemAsync(LEGACY_APPS_KEY).catch(() => {}),
+      SecureStore.deleteItemAsync(LEGACY_REFS_KEY).catch(() => {}),
+    ]);
+  }, []);
+
+  const persistSession = useCallback(async (newToken, newUser) => {
+    setToken(newToken);
+    setUser(newUser);
+    await Promise.all([
+      SecureStore.setItemAsync(TOKEN_KEY, newToken),
+      SecureStore.setItemAsync(USER_KEY, JSON.stringify(newUser)),
+    ]);
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
+        // Purge any legacy mock-cache keys from earlier builds
+        await Promise.all([
+          SecureStore.deleteItemAsync(LEGACY_APPS_KEY).catch(() => {}),
+          SecureStore.deleteItemAsync(LEGACY_REFS_KEY).catch(() => {}),
+        ]);
+
         const storedToken = await SecureStore.getItemAsync(TOKEN_KEY);
         const storedUser = await SecureStore.getItemAsync(USER_KEY);
-        if (active && storedToken) {
+
+        // Drop any stale preview-token from earlier UI-only builds
+        if (!storedToken || storedToken === 'preview-token') {
+          await clearStorage();
+          return;
+        }
+
+        if (active) {
           setToken(storedToken);
-          setUser(storedUser ? JSON.parse(storedUser) : DEFAULT_DEMO_USER);
+          if (storedUser) {
+            setUser(JSON.parse(storedUser));
+          }
+        }
+
+        // Verify token live against backend
+        try {
+          const res = await api.getMe(storedToken);
+          if (active && res?.user) {
+            setUser(res.user);
+            await SecureStore.setItemAsync(USER_KEY, JSON.stringify(res.user));
+          }
+        } catch (err) {
+          if (err.status === 401 && active) {
+            await clearStorage();
+          }
         }
       } catch {
-        // Ignore storage errors and show Login
+        if (active) await clearStorage();
       } finally {
         if (active) setHydrated(true);
       }
@@ -39,87 +81,40 @@ export function AuthProvider({ children }) {
     return () => {
       active = false;
     };
-  }, []);
-
-  const persistSession = useCallback(async (newToken, newUser) => {
-    setToken(newToken);
-    setUser(newUser);
-    try {
-      await SecureStore.setItemAsync(TOKEN_KEY, newToken);
-      await SecureStore.setItemAsync(USER_KEY, JSON.stringify(newUser));
-    } catch {
-      // ignore
-    }
-  }, []);
+  }, [clearStorage]);
 
   const login = useCallback(async ({ phone, password }) => {
-    try {
-      const res = await api.login({ phone, password });
-      await persistSession(res.token, res.user);
-      return { ok: true, mode: 'live' };
-    } catch (err) {
-      // Allow UI preview when mobile auth route isn't deployed yet on live Render
-      if (err.status === 404 || /Network request failed/i.test(err.message)) {
-        await persistSession('preview-token', {
-          ...DEFAULT_DEMO_USER,
-          phone: `+91 ${phone}`,
-        });
-        return { ok: true, mode: 'preview' };
-      }
-      throw err;
-    }
+    const res = await api.login({ phone, password });
+    await persistSession(res.token, res.user);
+    return res;
   }, [persistSession]);
 
   const register = useCallback(async (payload) => {
-    try {
-      const res = await api.register(payload);
-      await persistSession(res.token, res.user);
-      return { ok: true, mode: 'live' };
-    } catch (err) {
-      if (err.status === 404 || /Network request failed/i.test(err.message)) {
-        await persistSession('preview-token', {
-          fullName: payload.fullName,
-          email: payload.email,
-          phone: `+91 ${payload.phone}`,
-          verified: true,
-          notificationsEnabled: true,
-        });
-        return { ok: true, mode: 'preview' };
-      }
-      throw err;
-    }
+    const res = await api.register(payload);
+    await persistSession(res.token, res.user);
+    return res;
   }, [persistSession]);
 
   const updateUser = useCallback(async (patch) => {
-    const next = { ...(user || DEFAULT_DEMO_USER), ...patch };
-    setUser(next);
-    try {
-      await SecureStore.setItemAsync(USER_KEY, JSON.stringify(next));
-      if (token && token !== 'preview-token') {
-        await api.updateMe(token, patch);
-      }
-    } catch {
-      // keep local update
+    if (!token) throw new Error('Please sign in again.');
+    const res = await api.updateMe(token, patch);
+    if (res?.user) {
+      const nextToken = res.token || token;
+      await persistSession(nextToken, res.user);
     }
-  }, [user, token]);
+    return res;
+  }, [token, persistSession]);
 
   const logout = useCallback(async () => {
-    setToken(null);
-    setUser(null);
-    try {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      await SecureStore.deleteItemAsync(USER_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
+    await clearStorage();
+  }, [clearStorage]);
 
   return (
     <AuthContext.Provider
       value={{
         token,
-        user: user || DEFAULT_DEMO_USER,
-        isAuthenticated: Boolean(token),
+        user,
+        isAuthenticated: Boolean(token && user),
         hydrated,
         login,
         register,
@@ -135,4 +130,3 @@ export function AuthProvider({ children }) {
 export function useAuth() {
   return useContext(AuthContext);
 }
-

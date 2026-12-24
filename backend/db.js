@@ -75,7 +75,84 @@ const initializeDatabase = async () => {
     ADD COLUMN IF NOT EXISTS telegram_attempts INTEGER DEFAULT 0,
     ADD COLUMN IF NOT EXISTS telegram_next_retry_at TIMESTAMP,
     ADD COLUMN IF NOT EXISTS telegram_last_error TEXT,
-    ADD COLUMN IF NOT EXISTS telegram_failed_permanently BOOLEAN DEFAULT FALSE;
+    ADD COLUMN IF NOT EXISTS telegram_failed_permanently BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS source VARCHAR(30) DEFAULT 'web';
+  `;
+
+  const loanSolutionsTablesText = `
+    CREATE TABLE IF NOT EXISTS loan_solutions_users (
+      id SERIAL PRIMARY KEY,
+      full_name VARCHAR(255) NOT NULL,
+      phone VARCHAR(20) NOT NULL UNIQUE,
+      email VARCHAR(255) NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      dob VARCHAR(20),
+      gender VARCHAR(20),
+      marital_status VARCHAR(30),
+      nationality VARCHAR(40) DEFAULT 'Indian',
+      employment_type VARCHAR(60),
+      monthly_income NUMERIC,
+      company_name VARCHAR(150),
+      designation VARCHAR(120),
+      is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+      notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    ALTER TABLE leads
+    ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_password_resets (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      phone VARCHAR(20) NOT NULL,
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      expires_at TIMESTAMP NOT NULL,
+      used_at TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_applications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      lead_id INTEGER NOT NULL UNIQUE REFERENCES leads(id) ON DELETE CASCADE,
+      reference_no VARCHAR(40) NOT NULL UNIQUE,
+      dob VARCHAR(20),
+      gender VARCHAR(20),
+      marital_status VARCHAR(30),
+      nationality VARCHAR(40),
+      company_name VARCHAR(150),
+      designation VARCHAR(120),
+      property_type VARCHAR(80),
+      property_value NUMERIC,
+      has_existing_emi BOOLEAN DEFAULT FALSE,
+      existing_emi_amount NUMERIC,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_referrals (
+      id SERIAL PRIMARY KEY,
+      referrer_user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+      friend_name VARCHAR(255) NOT NULL,
+      friend_phone VARCHAR(20) NOT NULL,
+      loan_type VARCHAR(100) NOT NULL,
+      loan_amount NUMERIC NOT NULL,
+      status VARCHAR(30) NOT NULL DEFAULT 'in_progress',
+      payout_note VARCHAR(120),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_app_invitations (
+      id SERIAL PRIMARY KEY,
+      referrer_user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      friend_email VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
   `;
 
   const notesTableText = `
@@ -122,16 +199,33 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_lead_notes_lead_created
       ON lead_notes (lead_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_leads_user_id
+      ON leads (user_id)
+      WHERE user_id IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_leads_phone_col
+      ON leads (phone);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_referrals_user
+      ON loan_solutions_referrals (referrer_user_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_apps_user
+      ON loan_solutions_applications (user_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_resets_phone
+      ON loan_solutions_password_resets (phone, created_at DESC);
   `;
 
   try {
     await pool.query(queryText);
     await pool.query(alterText);
     await pool.query(notesTableText);
+    await pool.query(loanSolutionsTablesText);
     await pool.query(indexText);
 
     console.log(
-      "Database initialized: 'leads', 'lead_notes' tables and indexes are ready."
+      "Database initialized: 'leads', 'lead_notes', 'loan_solutions_*' tables and indexes are ready."
     );
   } catch (err) {
     console.error("Error initializing database:", err);

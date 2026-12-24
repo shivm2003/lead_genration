@@ -34,6 +34,7 @@ const {
   signToken,
   requireAdminAuth
 } = require('./middleware/adminAuth');
+const { createMobileRouter } = require('./routes/mobileRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -45,6 +46,9 @@ app.use(express.json({ limit: '1mb' }));
 const notificationWorker = createNotificationWorker(pool);
 const followUpScheduler = createFollowUpScheduler(pool);
 const telegramBot = createTelegramBot(pool);
+
+// Mount real mobile app Auth & CRM routes (/api/auth/*, /api/mobile/*)
+app.use('/api', createMobileRouter(pool));
 
 function sanitizeAuthor(value) {
   return String(value ?? '').trim().slice(0, 100) || 'Admin';

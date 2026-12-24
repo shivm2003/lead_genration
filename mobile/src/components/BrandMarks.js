@@ -138,7 +138,8 @@ export function ProfileHeroDecor({ children }) {
  * Authentic vector partner bank emblems for OffersScreen.
  */
 export function BankLogoMark({ id }) {
-  if (id === 'hdfc') {
+  const key = String(id || '').toLowerCase();
+  if (key.startsWith('hdfc')) {
     return (
       <View style={bankStyles.center}>
         <Svg width={40} height={40} viewBox="0 0 44 44">
@@ -159,7 +160,7 @@ export function BankLogoMark({ id }) {
     );
   }
 
-  if (id === 'sbi') {
+  if (key.startsWith('sbi')) {
     return (
       <View style={bankStyles.center}>
         <View style={bankStyles.row}>
@@ -175,7 +176,7 @@ export function BankLogoMark({ id }) {
     );
   }
 
-  if (id === 'lic') {
+  if (key.startsWith('lic')) {
     return (
       <View style={bankStyles.center}>
         <View style={bankStyles.licWrap}>
@@ -194,7 +195,7 @@ export function BankLogoMark({ id }) {
     );
   }
 
-  if (id === 'icici-lap') {
+  if (key.startsWith('icici')) {
     return (
       <View style={bankStyles.center}>
         <Svg width={32} height={32} viewBox="0 0 32 32">
@@ -207,7 +208,7 @@ export function BankLogoMark({ id }) {
     );
   }
 
-  if (id === 'axis-auto') {
+  if (key.startsWith('axis')) {
     return (
       <View style={bankStyles.center}>
         <Svg width={32} height={30} viewBox="0 0 32 30">
@@ -255,3 +256,4 @@ const bankStyles = StyleSheet.create({
   genericTitle: { fontSize: 9.5, fontWeight: '900', marginTop: 3, textAlign: 'center' },
   sub: { fontSize: 6.2, color: '#64748B', textAlign: 'center', marginTop: 2, fontWeight: '600' },
 });
+

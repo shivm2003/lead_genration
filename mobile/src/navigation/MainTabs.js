@@ -5,7 +5,7 @@ import HomeScreen from '../screens/home/HomeScreen';
 import EmiCalculatorScreen from '../screens/calculator/EmiCalculatorScreen';
 import MyApplicationsScreen from '../screens/dashboard/MyApplicationsScreen';
 import OffersScreen from '../screens/offers/OffersScreen';
-import ProfileScreen from '../screens/profile/ProfileScreen';
+import ReferEarnScreen from '../screens/referral/ReferEarnScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -19,7 +19,7 @@ export default function MainTabs() {
       <Tab.Screen name="CalculatorTab" component={EmiCalculatorScreen} />
       <Tab.Screen name="ApplicationsTab" component={MyApplicationsScreen} />
       <Tab.Screen name="OffersTab" component={OffersScreen} />
-      <Tab.Screen name="ProfileTab" component={ProfileScreen} />
+      <Tab.Screen name="ReferralTab" component={ReferEarnScreen} />
     </Tab.Navigator>
   );
 }

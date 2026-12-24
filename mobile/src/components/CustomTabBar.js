@@ -10,7 +10,7 @@ const TAB_CONFIG = {
   CalculatorTab: { label: 'Calculator', icon: 'calculator' },
   ApplicationsTab: { label: 'My Applications', icon: 'document-text' },
   OffersTab: { label: 'Offers', icon: 'gift' },
-  ProfileTab: { label: 'Profile', icon: 'settings' },
+  ReferralTab: { label: 'Referral', icon: 'people' },
 };
 
 export default function CustomTabBar({ state, navigation }) {

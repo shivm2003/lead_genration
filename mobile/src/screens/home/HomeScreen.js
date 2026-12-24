@@ -66,7 +66,7 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.iconCircle, styles.avatarCircle]}
-            onPress={() => navigation.navigate('ProfileTab')}
+            onPress={() => navigation.navigate('Profile')}
             activeOpacity={0.75}
           >
             <Ionicons name="person" size={20} color={colors.navy} />
