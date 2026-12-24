@@ -11,7 +11,7 @@ import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
 export default function SAAdminsScreen({ navigation }) {
-  const { token } = useStaffAuth();
+  const { token, user: currentUser, logout } = useStaffAuth();
   const [admins, setAdmins] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,6 +113,35 @@ export default function SAAdminsScreen({ navigation }) {
     );
   };
 
+  const toggleRole = (a) => {
+    const nextRole = a.staffRole === 'SUPER_ADMIN' ? 'ADMIN' : 'SUPER_ADMIN';
+    const label = nextRole === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin';
+    const isSelf = Number(a.id) === Number(currentUser?.id);
+    Alert.alert(
+      `Change Role to ${label}`,
+      `Change ${a.fullName}'s role to ${label}? ${isSelf ? 'You' : 'They'} will be signed out and must login again to load the new screens.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Make ${label}`,
+          onPress: async () => {
+            try {
+              await staffApi.setAdminRole(token, a.id, nextRole);
+              if (isSelf) {
+                await logout();
+                return;
+              }
+              Alert.alert('Role Updated', `${a.fullName} is now ${label}. They must login again for the new screens.`);
+              load();
+            } catch (err) {
+              Alert.alert('Cannot Change Role', err.message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleResetPassword = async () => {
     if (!resetTarget || newPassword.length < 8) {
       Alert.alert('Weak Password', 'Enter at least 8 characters.');
@@ -190,6 +219,17 @@ export default function SAAdminsScreen({ navigation }) {
               <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#F5F3FF' }]} onPress={() => { setResetTarget(a); setNewPassword(''); }}>
                 <Ionicons name="key" size={13} color="#6D28D9" />
                 <Text style={[staffStyles.actionTxt, { color: '#6D28D9' }]}>Reset Pwd</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={[staffStyles.row, { marginTop: 7 }]}>
+              <TouchableOpacity
+                style={[staffStyles.actionBtn, { backgroundColor: a.staffRole === 'SUPER_ADMIN' ? '#FFFBEB' : '#EEF2FF' }]}
+                onPress={() => toggleRole(a)}
+              >
+                <Ionicons name="swap-horizontal" size={13} color={a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA'} />
+                <Text style={[staffStyles.actionTxt, { color: a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA' }]}>
+                  {a.staffRole === 'SUPER_ADMIN' ? 'Make Admin' : 'Make Super Admin'}
+                </Text>
               </TouchableOpacity>
               {a.staffRole !== 'SUPER_ADMIN' && (
                 <TouchableOpacity

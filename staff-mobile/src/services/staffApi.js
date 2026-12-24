@@ -67,6 +67,7 @@ export const staffApi = {
   getAdminDetail: (token, id) => request(`/admins/${id}`, { token }),
   updateAdmin: (token, id, payload) => request(`/admins/${id}`, { method: 'PUT', token, body: payload }),
   setAdminStatus: (token, id, isActive) => request(`/admins/${id}/status`, { method: 'PATCH', token, body: { isActive } }),
+  setAdminRole: (token, id, staffRole) => request(`/admins/${id}/role`, { method: 'PATCH', token, body: { staffRole } }),
   resetAdminPassword: (token, id, newPassword) => request(`/admins/${id}/reset-password`, { method: 'POST', token, body: { newPassword } }),
 
   // Excel / CSV Import

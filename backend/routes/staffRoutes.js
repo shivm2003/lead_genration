@@ -574,6 +574,84 @@ function createStaffRouter(pool) {
     }
   });
 
+  // Switch staff role between SUPER_ADMIN <-> ADMIN (forces re-login for updated screens)
+  router.patch('/admins/:id/role', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      const rawRole = String(req.body?.staffRole ?? req.body?.role ?? '').trim().toUpperCase();
+      const nextStaffRole =
+        rawRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' :
+        rawRole === 'ADMIN' || rawRole === 'STAFF_ADMIN' ? 'ADMIN' :
+        null;
+
+      if (!Number.isFinite(id) || !nextStaffRole) {
+        return res.status(400).json({ error: 'Valid admin ID and staffRole (SUPER_ADMIN or ADMIN) required.' });
+      }
+
+      const prevRes = await pool.query(
+        `SELECT * FROM loan_solutions_users WHERE id = $1 AND role IN ('staff_admin', 'super_admin', 'admin') LIMIT 1;`,
+        [id]
+      );
+      if (prevRes.rowCount === 0) return res.status(404).json({ error: 'Staff user not found.' });
+      const prev = prevRes.rows[0];
+      const prevStaffRole = normalizeStaffRole(prev.role);
+      if (prevStaffRole === nextStaffRole) {
+        return res.json({ success: true, requireRelogin: false, admin: sanitizeStaffUser(prev) });
+      }
+
+      // Guard: never allow downgrading the last active Super Admin
+      if (prevStaffRole === 'SUPER_ADMIN' && nextStaffRole === 'ADMIN') {
+        const countRes = await pool.query(
+          `SELECT COUNT(*)::int AS cnt FROM loan_solutions_users WHERE role IN ('super_admin', 'admin') AND is_active = TRUE;`
+        );
+        if ((countRes.rows[0]?.cnt ?? 0) <= 1) {
+          return res.status(400).json({
+            error: 'Cannot downgrade the last active Super Admin. Promote another admin to Super Admin first.'
+          });
+        }
+      }
+
+      const nextDbRole = nextStaffRole === 'SUPER_ADMIN' ? 'super_admin' : 'staff_admin';
+      const upd = await pool.query(
+        `UPDATE loan_solutions_users SET role = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *;`,
+        [id, nextDbRole]
+      );
+
+      // Force re-login so the user's app loads the new role's navigation & screens
+      await pool.query(
+        `UPDATE loan_solutions_admin_sessions SET session_status = 'revoked', logout_at = CURRENT_TIMESTAMP WHERE admin_id = $1 AND session_status = 'active';`,
+        [id]
+      );
+      await createStaffNotification(pool, {
+        userId: id,
+        title: `Role Changed to ${nextStaffRole === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin'}`,
+        body: 'Your staff role was updated. Please login again to load your updated screens.',
+        type: 'role_change'
+      });
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'ADMIN_ROLE_CHANGED',
+        entityType: 'user',
+        entityId: String(id),
+        oldValues: { role: prev.role, staffRole: prevStaffRole },
+        newValues: { role: nextDbRole, staffRole: nextStaffRole },
+        ipAddress: getClientIp(req)
+      });
+      emitStaffEvent('activity', { adminId: id, status: 'offline', event: 'ROLE_CHANGED' });
+
+      res.json({
+        success: true,
+        requireRelogin: true,
+        message: 'Role updated. User must login again to load the new screens.',
+        admin: sanitizeStaffUser(upd.rows[0])
+      });
+    } catch (err) {
+      console.error('[StaffAdmins] Role change error:', err.message);
+      res.status(500).json({ error: 'Failed to update role.' });
+    }
+  });
+
   router.post('/admins/:id/reset-password', auth, requireSuperAdmin, async (req, res) => {
     try {
       const id = Number.parseInt(req.params.id, 10);
