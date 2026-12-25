@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import CreateLeadModal from '../../components/CreateLeadModal';
 import { StatusPill, LoadingState, EmptyState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -37,6 +38,7 @@ export default function AdminMyLeadsScreen({ navigation }) {
   const [templates, setTemplates] = useState([]);
   const [selectedTpl, setSelectedTpl] = useState(null);
   const [waMessage, setWaMessage] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -151,9 +153,14 @@ export default function AdminMyLeadsScreen({ navigation }) {
     <ScreenShell hasTabBar>
       <BrandHeader
         rightSlot={
-          <TouchableOpacity style={styles.refBtn} onPress={load}>
-            <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
-          </TouchableOpacity>
+          <View style={staffStyles.row}>
+            <TouchableOpacity style={styles.refBtn} onPress={() => setCreateOpen(true)}>
+              <Ionicons name="add" size={20} color={colors.bluePrimary} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.refBtn} onPress={load}>
+              <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
+            </TouchableOpacity>
+          </View>
         }
       />
 
@@ -275,6 +282,14 @@ export default function AdminMyLeadsScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+      <CreateLeadModal
+        visible={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          setPage(1);
+          load();
+        }}
+      />
     </ScreenShell>
   );
 }

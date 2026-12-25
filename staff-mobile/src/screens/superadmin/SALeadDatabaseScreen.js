@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import CreateLeadModal from '../../components/CreateLeadModal';
 import { useToast } from '../../components/ToastProvider';
 import { StatusPill, LoadingState, EmptyState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
@@ -32,6 +33,7 @@ export default function SALeadDatabaseScreen({ navigation }) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [createModal, setCreateModal] = useState(false);
   const [leadModal, setLeadModal] = useState(false);
   const [editingLead, setEditingLead] = useState(null);
   const [fName, setFName] = useState('');
@@ -42,8 +44,7 @@ export default function SALeadDatabaseScreen({ navigation }) {
   const [fRemarks, setFRemarks] = useState('');
 
   const openAddLead = () => {
-    setEditingLead(null); setFName(''); setFPhone(''); setFCity(''); setFType('Home Loan'); setFAmt(''); setFRemarks('');
-    setLeadModal(true);
+    setCreateModal(true);
   };
   const openEditLead = (l) => {
     setEditingLead(l); setFName(l.fullName || ''); setFPhone(l.phone || ''); setFCity(l.city || '');
@@ -210,6 +211,14 @@ export default function SALeadDatabaseScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+      <CreateLeadModal
+        visible={createModal}
+        onClose={() => setCreateModal(false)}
+        onCreated={() => {
+          setPage(1);
+          load();
+        }}
+      />
     </ScreenShell>
   );
 }

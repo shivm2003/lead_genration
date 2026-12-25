@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
+import CreateLeadModal from '../../components/CreateLeadModal';
 import { KpiCard, SectionCard, LoadingState, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -15,6 +16,7 @@ export default function AdminDashboardScreen({ navigation }) {
   const [followUps, setFollowUps] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -72,6 +74,10 @@ export default function AdminDashboardScreen({ navigation }) {
           </View>
 
           <View style={styles.quickRow}>
+            <TouchableOpacity style={styles.qBtn} onPress={() => setCreateOpen(true)}>
+              <Ionicons name="add-circle" size={18} color={colors.tealPrimary} />
+              <Text style={styles.qTxt}>Add Lead</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.qBtn} onPress={() => navigation.navigate('AdminLeadsTab')}>
               <Ionicons name="call" size={18} color={colors.bluePrimary} />
               <Text style={styles.qTxt}>My Leads</Text>
@@ -109,6 +115,12 @@ export default function AdminDashboardScreen({ navigation }) {
           )}
         </>
       )}
+
+      <CreateLeadModal
+        visible={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => load()}
+      />
     </ScreenShell>
   );
 }

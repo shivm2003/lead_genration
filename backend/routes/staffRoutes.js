@@ -1330,51 +1330,140 @@ function createStaffRouter(pool) {
     res.json({ success: true, ...result });
   });
 
-  // Create single lead manually (SUPER ADMIN)
-  router.post('/leads', auth, requireSuperAdmin, async (req, res) => {
+  // Create single lead manually (ADMIN auto-assigns to self; SUPER_ADMIN can assign or leave unassigned)
+  router.post('/leads', auth, async (req, res) => {
+    const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+    const fullName = String(req.body?.fullName || '').trim().slice(0, 255);
+    const phone = normalizeMobilePhone(req.body?.phone);
+    const alternateMobile = req.body?.alternateMobile ? normalizeMobilePhone(req.body.alternateMobile) || null : null;
+    const email = String(req.body?.email || '').trim().slice(0, 255) || null;
+    const city = String(req.body?.city || '').trim().slice(0, 150) || null;
+    const state = String(req.body?.state || '').trim().slice(0, 120) || null;
+    const pincode = String(req.body?.pincode || '').trim().slice(0, 20) || null;
+    const loanType = String(req.body?.loanType || 'General').trim().slice(0, 100) || 'General';
+    const rawAmt = String(req.body?.loanAmount ?? '').trim();
+    const cleanedAmt = rawAmt.replace(/[^0-9.]/g, '');
+    if (rawAmt && (rawAmt.startsWith('-') || !cleanedAmt || !Number.isFinite(Number(cleanedAmt)) || Number(cleanedAmt) <= 0)) {
+      return res.status(400).json({ error: 'Loan amount must be a valid positive number.' });
+    }
+    const loanAmount = rawAmt ? Number(cleanedAmt) : null;
+    const employmentType = String(req.body?.employmentType || '').trim().slice(0, 80) || null;
+    const companyName = String(req.body?.companyName || '').trim().slice(0, 150) || null;
+    const existingLoan = String(req.body?.existingLoan || '').trim().slice(0, 150) || null;
+    const remarks = String(req.body?.remarks || '').trim().slice(0, 2000);
+    const allowDuplicate = Boolean(req.body?.allowDuplicate);
+
+    if (!fullName) return res.status(400).json({ error: 'Customer name is required.' });
+    if (phone.length !== 10) return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
+    if (email && !isValidEmail(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+
+    const client = await pool.connect();
     try {
-      const fullName = String(req.body?.fullName || '').trim().slice(0, 255);
-      const phone = normalizeMobilePhone(req.body?.phone);
-      const alternateMobile = req.body?.alternateMobile ? normalizeMobilePhone(req.body.alternateMobile) || null : null;
-      const email = String(req.body?.email || '').trim().slice(0, 255) || null;
-      const city = String(req.body?.city || '').trim().slice(0, 150) || null;
-      const state = String(req.body?.state || '').trim().slice(0, 120) || null;
-      const pincode = String(req.body?.pincode || '').trim().slice(0, 20) || null;
-      const loanType = String(req.body?.loanType || 'General').trim().slice(0, 100) || 'General';
-      const rawAmt = String(req.body?.loanAmount ?? '').trim();
-      const cleanedAmt = rawAmt.replace(/[^0-9.]/g, '');
-      const loanAmount = !rawAmt || rawAmt.startsWith('-') || !cleanedAmt || !Number.isFinite(Number(cleanedAmt)) || Number(cleanedAmt) <= 0 ? null : Number(cleanedAmt);
-      const employmentType = String(req.body?.employmentType || '').trim().slice(0, 80) || null;
-      const companyName = String(req.body?.companyName || '').trim().slice(0, 150) || null;
-      const source = String(req.body?.source || 'manual').trim().slice(0, 100) || 'manual';
-      const remarks = String(req.body?.remarks || '').trim().slice(0, 2000);
+      await client.query('BEGIN');
 
-      if (!fullName) return res.status(400).json({ error: 'Customer name is required.' });
-      if (phone.length !== 10) return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
+      // Duplicate mobile check (never leak another admin's lead details to an ADMIN)
+      if (!allowDuplicate) {
+        const dupRes = await client.query(
+          `SELECT id, full_name, status, assigned_admin_id FROM loan_solutions_calling_data WHERE phone = $1 AND is_archived = FALSE LIMIT 1;`,
+          [phone]
+        );
+        if (dupRes.rowCount > 0) {
+          await client.query('ROLLBACK');
+          const d = dupRes.rows[0];
+          const canSeeSummary = isSA || Number(d.assigned_admin_id) === req.staff.userId;
+          return res.status(409).json({
+            error: canSeeSummary
+              ? `Lead #${d.id} (${d.full_name}) already exists with this mobile number.`
+              : 'A lead with this mobile number already exists in the system.',
+            duplicate: true,
+            ...(canSeeSummary ? { existingLeadId: d.id } : {})
+          });
+        }
+      }
 
-      const ins = await pool.query(
+      // Role-enforced assignment: ADMIN is strictly locked to self; SUPER_ADMIN can assign or leave unassigned
+      let assignedAdminId = null;
+      if (!isSA) {
+        assignedAdminId = req.staff.userId;
+      } else if (req.body?.assignedAdminId && Number.isFinite(Number(req.body.assignedAdminId))) {
+        const targetId = Number(req.body.assignedAdminId);
+        const admRes = await client.query(
+          `SELECT id, is_active FROM loan_solutions_users WHERE id = $1 AND role IN ('staff_admin','super_admin','admin') LIMIT 1;`,
+          [targetId]
+        );
+        if (admRes.rowCount === 0 || admRes.rows[0].is_active === false) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'Selected admin is invalid or inactive.' });
+        }
+        assignedAdminId = targetId;
+      }
+
+      const source = String(req.body?.source || (isSA ? 'staff_app_superadmin' : 'staff_app_admin')).trim().slice(0, 100);
+      const ins = await client.query(
         `
           INSERT INTO loan_solutions_calling_data
             (full_name, phone, alternate_mobile, email, city, state, pincode,
-             loan_type, loan_amount, employment_type, company_name, source, remarks, status, created_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'new',$14)
+             loan_type, loan_amount, employment_type, company_name, existing_loan,
+             source, remarks, status, assigned_admin_id, assigned_at, assigned_to, created_by)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'new',$15,$16,$17,$18)
           RETURNING *;
         `,
-        [fullName, phone, alternateMobile, email, city, state, pincode, loanType, loanAmount, employmentType, companyName, source, remarks, req.staff.name]
+        [
+          fullName, phone, alternateMobile, email, city, state, pincode,
+          loanType, loanAmount, employmentType, companyName, existingLoan,
+          source, remarks, assignedAdminId, assignedAdminId ? new Date().toISOString() : null,
+          req.staff.name, req.staff.name
+        ]
       );
-      await writeAuditLog(pool, {
+      const created = ins.rows[0];
+
+      if (assignedAdminId) {
+        await client.query(
+          `
+            INSERT INTO loan_solutions_lead_assignments
+              (lead_id, admin_id, previous_admin_id, assigned_by, assignment_type, assignment_status, reassignment_reason)
+            VALUES ($1, $2, NULL, $3, $4, 'active', $5);
+          `,
+          [created.id, assignedAdminId, req.staff.userId, isSA ? 'manual' : 'self_created', isSA ? 'Created & assigned by Super Admin' : 'Created by Admin']
+        );
+      }
+
+      if (remarks) {
+        await client.query(
+          `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'remark', $2, $3);`,
+          [created.id, remarks, req.staff.name]
+        );
+      }
+
+      await writeAuditLog(client, {
         actorId: req.staff.userId,
         actorRole: req.staff.staffRole,
         action: 'LEAD_CREATED_MANUAL',
         entityType: 'calling_lead',
-        entityId: String(ins.rows[0].id),
-        newValues: { fullName, phone, loanType },
+        entityId: String(created.id),
+        newValues: { fullName, phone, loanType, assignedAdminId, source },
         ipAddress: getClientIp(req)
       });
-      res.status(201).json({ success: true, lead: sanitizeLeadForStaff(ins.rows[0], true) });
+
+      await client.query('COMMIT');
+
+      if (isSA && assignedAdminId && assignedAdminId !== req.staff.userId) {
+        await createStaffNotification(pool, {
+          userId: assignedAdminId,
+          title: 'New Lead Assigned',
+          body: `${fullName} (${loanType}) was created and assigned to you.`,
+          type: 'assignment',
+          entityId: String(created.id)
+        });
+      }
+
+      res.status(201).json({ success: true, lead: sanitizeLeadForStaff(created, isSA) });
     } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
       console.error('[StaffLeads] Create error:', err.message);
       res.status(500).json({ error: 'Failed to create lead.' });
+    } finally {
+      client.release();
     }
   });
 
