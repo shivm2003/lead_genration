@@ -719,6 +719,92 @@ function createMobileRouter(pool) {
     }
   });
 
+  // POST /api/mobile/applications/:id/callback
+  router.post('/mobile/applications/:id/callback', requireMobileAuth, async (req, res) => {
+    try {
+      const rawId = String(req.params.id ?? '').trim();
+      const preferredSlot = String(req.body?.preferredSlot ?? 'Morning 10–1').trim().slice(0, 60);
+      const note = String(req.body?.note ?? '').trim().slice(0, 400);
+      const userId = req.mobileUser.id;
+      const userPhone = req.mobileUser.phone;
+      const isNumeric = /^\d+$/.test(rawId);
+
+      const leadRes = await pool.query(
+        isNumeric
+          ? `SELECT l.id, l.full_name, l.purpose, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE l.id = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`
+          : `SELECT l.id, l.full_name, l.purpose, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE a.reference_no = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`,
+        [isNumeric ? Number(rawId) : rawId, userId, userPhone]
+      );
+      if (leadRes.rowCount === 0) {
+        return res.status(404).json({ error: 'Application not found.' });
+      }
+      const lead = leadRes.rows[0];
+
+      await pool.query(
+        `INSERT INTO lead_notes (lead_id, note_type, content, created_by) VALUES ($1, 'callback_request', $2, $3);`,
+        [lead.id, `Customer callback requested (${preferredSlot})${note ? `: ${note}` : ''}`, req.mobileUser.fullName || 'Customer']
+      );
+
+      await pool.query(
+        `INSERT INTO loan_solutions_customer_notifications (user_id, lead_id, title, body, type) VALUES ($1, $2, $3, $4, 'callback');`,
+        [
+          userId,
+          lead.id,
+          'Callback Request Confirmed',
+          `Our loan advisor will reach out regarding your ${lead.purpose || 'loan'} enquiry (${preferredSlot}).`
+        ]
+      );
+
+      // Notify assigned Staff Admin if this customer's phone exists in calling_data
+      const staffMatch = await pool.query(
+        `SELECT id, assigned_admin_id FROM loan_solutions_calling_data WHERE RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $1 AND assigned_admin_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1;`,
+        [userPhone]
+      );
+      if (staffMatch.rowCount > 0) {
+        await pool.query(
+          `INSERT INTO loan_solutions_staff_notifications (user_id, title, body, type, entity_id) VALUES ($1, $2, $3, 'callback', $4);`,
+          [
+            staffMatch.rows[0].assigned_admin_id,
+            `Callback Requested: ${lead.full_name}`,
+            `Customer requested a callback (${preferredSlot})${note ? ` — ${note}` : ''}.`,
+            String(staffMatch.rows[0].id)
+          ]
+        );
+      }
+
+      res.status(201).json({ success: true, message: `Callback scheduled (${preferredSlot}).` });
+    } catch (error) {
+      console.error('[MobileAPI] POST /callback error:', error.message);
+      res.status(500).json({ error: 'Unable to submit callback request.' });
+    }
+  });
+
+  // GET /api/mobile/notifications
+  router.get('/mobile/notifications', requireMobileAuth, async (req, res) => {
+    try {
+      const r = await pool.query(
+        `SELECT id, lead_id, title, body, type, is_read, created_at FROM loan_solutions_customer_notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50;`,
+        [req.mobileUser.id]
+      );
+      const unreadCount = r.rows.filter((x) => !x.is_read).length;
+      res.json({ notifications: r.rows, unreadCount });
+    } catch (error) {
+      console.error('[MobileAPI] GET /notifications error:', error.message);
+      res.status(500).json({ error: 'Failed to load notifications.' });
+    }
+  });
+
+  // PATCH /api/mobile/notifications/read
+  router.patch('/mobile/notifications/read', requireMobileAuth, async (req, res) => {
+    try {
+      await pool.query(`UPDATE loan_solutions_customer_notifications SET is_read = TRUE WHERE user_id = $1;`, [req.mobileUser.id]);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('[MobileAPI] PATCH /notifications/read error:', error.message);
+      res.status(500).json({ error: 'Failed to mark notifications read.' });
+    }
+  });
+
   return router;
 }
 

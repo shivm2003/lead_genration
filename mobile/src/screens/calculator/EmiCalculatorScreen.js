@@ -226,6 +226,34 @@ export default function EmiCalculatorScreen({ navigation }) {
         style={{ marginTop: 14 }}
       />
 
+      {/* Balance Transfer Savings Estimator */}
+      <View style={[styles.card, { marginTop: 12, backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+        <View style={styles.labelRow}>
+          <Ionicons name="swap-horizontal" size={18} color="#065F46" />
+          <Text style={[styles.sectionTitle, { color: '#065F46' }]}>Balance Transfer Savings</Text>
+        </View>
+        <Text style={{ fontSize: 12, color: '#047857', marginTop: 4 }}>
+          If your existing loan rate is 1.5% higher ({(Number(rate) + 1.5).toFixed(2)}% vs {rate}%), switching saves:
+        </Text>
+        <Text style={{ fontSize: 20, fontWeight: '900', color: '#065F46', marginTop: 6 }}>
+          {(() => {
+            const p = result.principal;
+            const n = Math.max(1, Number(tenureYears) * 12);
+            const rHigh = (Number(rate) + 1.5) / 12 / 100;
+            const powH = Math.pow(1 + rHigh, n);
+            const highEmi = p > 0 ? Math.round((p * rHigh * powH) / (powH - 1)) : 0;
+            const saved = Math.max(0, highEmi * n - result.totalPayment);
+            return formatINR(saved);
+          })()} in interest
+        </Text>
+        <TouchableOpacity
+          style={{ marginTop: 8, alignSelf: 'flex-start', backgroundColor: '#065F46', paddingHorizontal: 12, paddingVertical: 7, borderRadius: radii.sm }}
+          onPress={() => navigation.navigate('ApplyLoan', { preselectedLoan: 'Balance Transfer' })}
+        >
+          <Text style={{ color: colors.white, fontSize: 12, fontWeight: '800' }}>Apply for Balance Transfer →</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Footer trust pill */}
       <View style={styles.trustPill}>
         <Ionicons name="shield-checkmark" size={16} color={colors.bluePrimary} />

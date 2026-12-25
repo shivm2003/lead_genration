@@ -468,6 +468,17 @@ const initializeDatabase = async () => {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (lead_id, doc_key)
     );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_customer_notifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
+      lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+      title VARCHAR(180) NOT NULL,
+      body TEXT NOT NULL,
+      type VARCHAR(40) NOT NULL DEFAULT 'info',
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `;
 
   const notesTableText = `
@@ -602,6 +613,9 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_staff_notif_user
       ON loan_solutions_staff_notifications (user_id, is_read, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_cust_notif_user
+      ON loan_solutions_customer_notifications (user_id, is_read, created_at DESC);
   `;
 
   try {

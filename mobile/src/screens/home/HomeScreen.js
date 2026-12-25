@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   Image,
   StyleSheet,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
@@ -19,10 +20,25 @@ import {
 } from '../../components/BrandMarks';
 import TrustStrip from '../../components/TrustStrip';
 import { HOME_CATEGORIES } from '../../data/staticData';
+import { api } from '../../services/api';
+import { useAuth } from '../../services/authContext';
+import { loadLoanDraft } from '../../services/loanDraftStorage';
 import { colors, gradients } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
 export default function HomeScreen({ navigation }) {
+  const { token } = useAuth();
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [draft, setDraft] = useState(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadLoanDraft().then(setDraft).catch(() => {});
+      if (token) {
+        api.getNotifications(token).then((r) => setUnreadCount(Number(r.unreadCount || 0))).catch(() => {});
+      }
+    }, [token])
+  );
   const quickActions = [
     {
       key: 'emi',
@@ -58,11 +74,11 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.headerRight}>
           <TouchableOpacity
             style={styles.iconCircle}
-            onPress={() => navigation.navigate('ApplicationsTab')}
+            onPress={() => navigation.navigate('CustomerNotifications')}
             activeOpacity={0.75}
           >
             <Ionicons name="notifications-outline" size={22} color={colors.navy} />
-            <View style={styles.redDot} />
+            {unreadCount > 0 && <View style={styles.redDot} />}
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.iconCircle, styles.avatarCircle]}
@@ -114,6 +130,53 @@ export default function HomeScreen({ navigation }) {
       </LinearGradient>
 
       {/* Quick Actions */}
+      {draft && (
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: '#FFFBEB',
+            borderColor: '#FDE68A',
+            borderWidth: 1,
+            borderRadius: radii.lg,
+            padding: 12,
+            marginTop: 12,
+            gap: 10,
+          }}
+          onPress={() => navigation.navigate('ApplyLoan', { draft })}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="document-text" size={24} color="#B45309" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.navy }}>Resume Incomplete Application</Text>
+            <Text style={{ fontSize: 11.5, color: colors.textSecondary }}>{draft.loanType || 'Loan'} · Tap to continue where you left off</Text>
+          </View>
+          <Ionicons name="arrow-forward-circle" size={22} color="#B45309" />
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: '#ECFDF5',
+          borderColor: '#A7F3D0',
+          borderWidth: 1,
+          borderRadius: radii.lg,
+          padding: 12,
+          marginTop: 10,
+          gap: 10,
+        }}
+        onPress={() => navigation.navigate('LoanReadiness')}
+        activeOpacity={0.85}
+      >
+        <Ionicons name="speedometer" size={24} color="#0A7A49" />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#065F46' }}>Check Loan Readiness Score</Text>
+          <Text style={{ fontSize: 11.5, color: '#047857' }}>Quick 5-point self-check before you apply</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#065F46" />
+      </TouchableOpacity>
+
       <View style={styles.sectionHead}>
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <TouchableOpacity

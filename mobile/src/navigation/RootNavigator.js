@@ -13,6 +13,8 @@ import ReferEarnScreen from '../screens/referral/ReferEarnScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import HelpSupportScreen from '../screens/support/HelpSupportScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
+import CustomerNotificationsScreen from '../screens/notifications/CustomerNotificationsScreen';
+import LoanReadinessScreen from '../screens/calculator/LoanReadinessScreen';
 import { colors } from '../theme/colors';
 
 const Stack = createNativeStackNavigator();
@@ -37,6 +39,8 @@ export default function RootNavigator() {
           <Stack.Screen name="Profile" component={ProfileScreen} />
           <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="CustomerNotifications" component={CustomerNotificationsScreen} />
+          <Stack.Screen name="LoanReadiness" component={LoanReadinessScreen} />
         </Stack.Navigator>
       ) : (
         <AuthStack />

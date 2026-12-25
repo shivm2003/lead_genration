@@ -19,6 +19,7 @@ import { LoadingOverlay } from '../../components/AnimatedLoader';
 import { api } from '../../services/api';
 import { useAuth } from '../../services/authContext';
 import { useApplications } from '../../services/applicationsContext';
+import { clearLoanDraft } from '../../services/loanDraftStorage';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
@@ -91,6 +92,7 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
         existingEmiAmount: existingEmiAmt,
       });
 
+      await clearLoanDraft();
       await refresh();
       navigation.navigate('EnquiryTracking', {
         leadId: res.leadId,

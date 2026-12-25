@@ -38,4 +38,8 @@ export const api = {
     request('/api/mobile/referrals', { method: 'POST', token, body: payload }),
   sendAppInvite: (token, payload) =>
     request('/api/mobile/app-invite', { method: 'POST', token, body: payload }),
+  requestCallback: (token, leadId, payload) =>
+    request(`/api/mobile/applications/${encodeURIComponent(leadId)}/callback`, { method: 'POST', token, body: payload }),
+  getNotifications: (token) => request('/api/mobile/notifications', { token }),
+  markNotificationsRead: (token) => request('/api/mobile/notifications/read', { method: 'PATCH', token }),
 };

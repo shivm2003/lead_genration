@@ -9,6 +9,7 @@ import {
   Modal,
   FlatList,
   Alert,
+  Share,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
@@ -26,9 +27,19 @@ import { radii, shadows } from '../../theme/spacing';
 const REF_LOAN_TYPES = ['Home Loan', 'Loan Against Property', 'Auto Loan', 'Personal Loan', 'Education Loan', 'Business Loan'];
 
 export default function ReferEarnScreen({ navigation, route }) {
-  const { token } = useAuth();
-  const { refresh } = useApplications();
+  const { token, user } = useAuth();
+  const { referrals, refresh } = useApplications();
   const [mode, setMode] = useState(route.params?.initialTab === 'app' ? 'app' : 'loan');
+
+  const shareInvite = async () => {
+    try {
+      await Share.share({
+        message: `Hi! I'm using Loan Solutions for easy Home, Personal & Business Loans. Check your eligibility & EMI here — referred by ${user?.fullName || 'a friend'}.`,
+      });
+    } catch {
+      // ignore
+    }
+  };
 
   // Loan Refer form
   const [friendName, setFriendName] = useState('');
@@ -287,6 +298,63 @@ export default function ReferEarnScreen({ navigation, route }) {
         tone="blue"
         style={{ marginTop: 12 }}
       />
+
+      <TouchableOpacity
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          backgroundColor: '#EFF6FF',
+          borderColor: '#BFDBFE',
+          borderWidth: 1,
+          borderRadius: radii.lg,
+          paddingVertical: 11,
+          marginTop: 10,
+        }}
+        onPress={shareInvite}
+      >
+        <Ionicons name="share-social" size={18} color={colors.bluePrimary} />
+        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.bluePrimary }}>Share Invite via WhatsApp / Apps</Text>
+      </TouchableOpacity>
+
+      <View style={[styles.card, { marginTop: 12 }]}>
+        <Text style={[styles.formTitle, { marginBottom: 8 }]}>My Referral Milestones ({(referrals || []).length})</Text>
+        {(referrals || []).length === 0 ? (
+          <Text style={styles.formSub}>No referrals tracked yet. Submit a friend’s loan lead above to track milestones here.</Text>
+        ) : (
+          (referrals || []).map((r, idx) => {
+            const st = String(r.status || 'Referred');
+            const isPaid = /disbursed|converted|approved/i.test(st);
+            return (
+              <View
+                key={r.id || idx}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 9,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.divider,
+                }}
+              >
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.navy }}>{r.friendName || r.full_name}</Text>
+                  <Text style={{ fontSize: 11.5, color: colors.textSecondary }}>{r.loanType || r.loan_type || 'Loan'} · {r.dateLabel || ''}</Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <View style={{ backgroundColor: isPaid ? '#E3F8EE' : '#E5F2FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: isPaid ? '#0A7A49' : '#0052CC' }}>{st.toUpperCase()}</Text>
+                  </View>
+                  <Text style={{ fontSize: 10, fontWeight: '700', color: isPaid ? '#0A7A49' : colors.textMuted, marginTop: 2 }}>
+                    Reward: {isPaid ? 'Eligible' : 'Pending'}
+                  </Text>
+                </View>
+              </View>
+            );
+          })
+        )}
+      </View>
 
       {/* Pickers */}
       <Modal visible={Boolean(picker)} transparent animationType="fade" onRequestClose={() => setPicker(null)}>

@@ -17,17 +17,23 @@ import PhoneInput from '../../components/PhoneInput';
 import GradientButton from '../../components/GradientButton';
 import { APPLY_LOAN_TYPES, LOAN_AMOUNT_OPTIONS, REQUIRED_DOCS } from '../../data/staticData';
 import { useAuth } from '../../services/authContext';
+import { saveLoanDraft } from '../../services/loanDraftStorage';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
 
 export default function ApplyLoanScreen({ navigation, route }) {
   const { user } = useAuth();
-  const [loanType, setLoanType] = useState(route.params?.preselectedLoan || 'Home Loan');
-  const [fullName, setFullName] = useState(user?.fullName || '');
-  const [phone, setPhone] = useState((user?.phone || '').replace(/\D/g, '').slice(-10));
-  const [email, setEmail] = useState(user?.email || '');
-  const [amount, setAmount] = useState('');
+  const passedDraft = route.params?.draft;
+  const [loanType, setLoanType] = useState(passedDraft?.loanType || route.params?.preselectedLoan || 'Home Loan');
+  const [fullName, setFullName] = useState(passedDraft?.fullName || user?.fullName || '');
+  const [phone, setPhone] = useState(passedDraft?.phone || (user?.phone || '').replace(/\D/g, '').slice(-10));
+  const [email, setEmail] = useState(passedDraft?.email || user?.email || '');
+  const [amount, setAmount] = useState(passedDraft?.amount || '');
   const [showAmountPicker, setShowAmountPicker] = useState(false);
+
+  useEffect(() => {
+    saveLoanDraft({ loanType, fullName, phone, email, amount });
+  }, [loanType, fullName, phone, email, amount]);
 
   useEffect(() => {
     if (route.params?.preselectedLoan) {

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Image, Modal, Alert, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import InfoBanner from '../../components/InfoBanner';
 import OutlineButton from '../../components/OutlineButton';
-import { AnimatedLoader } from '../../components/AnimatedLoader';
+import GradientButton from '../../components/GradientButton';
+import { AnimatedLoader, LoadingOverlay } from '../../components/AnimatedLoader';
 import { api } from '../../services/api';
 import { useAuth } from '../../services/authContext';
 import { colors } from '../../theme/colors';
@@ -17,6 +18,25 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
   const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(Boolean(lookupId));
   const [error, setError] = useState('');
+  const [cbOpen, setCbOpen] = useState(false);
+  const [cbSlot, setCbSlot] = useState('Morning 10–1');
+  const [cbNote, setCbNote] = useState('');
+  const [cbSaving, setCbSaving] = useState(false);
+
+  const sendCallback = async () => {
+    if (!lookupId) return;
+    setCbSaving(true);
+    try {
+      const res = await api.requestCallback(token, lookupId, { preferredSlot: cbSlot, note: cbNote.trim() });
+      setCbOpen(false);
+      setCbNote('');
+      Alert.alert('Callback Requested', res.message || 'Our loan advisor will call you in your preferred slot.');
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Unable to request callback.');
+    } finally {
+      setCbSaving(false);
+    }
+  };
 
   const loadTracking = useCallback(async () => {
     if (!lookupId || !token) {
@@ -175,6 +195,27 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
       )}
 
       {/* Leading Partners + Contact Support */}
+      {lookupId ? (
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            backgroundColor: '#EFF6FF',
+            borderColor: '#BFDBFE',
+            borderWidth: 1,
+            borderRadius: radii.lg,
+            paddingVertical: 12,
+            marginTop: 12,
+          }}
+          onPress={() => setCbOpen(true)}
+        >
+          <Ionicons name="call" size={18} color={colors.bluePrimary} />
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.bluePrimary }}>Request Advisor Callback</Text>
+        </TouchableOpacity>
+      ) : null}
+
       <View style={styles.partnerStrip}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
           <Ionicons name="people" size={26} color={colors.bluePrimary} />
@@ -198,6 +239,43 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
         tone="blue"
         style={{ marginTop: 12 }}
       />
+
+      <Modal visible={cbOpen} transparent animationType="slide" onRequestClose={() => setCbOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(11,34,83,0.4)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: colors.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: colors.navy }}>Request Callback</Text>
+              <TouchableOpacity onPress={() => setCbOpen(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 12.5, color: colors.textSecondary, marginBottom: 8 }}>Preferred Time Slot</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+              {['Morning 10–1', 'Afternoon 2–5', 'Evening 5–8'].map((slot) => (
+                <TouchableOpacity
+                  key={slot}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 999,
+                    backgroundColor: cbSlot === slot ? colors.bluePrimary : '#F1F5F9',
+                  }}
+                  onPress={() => setCbSlot(slot)}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: cbSlot === slot ? colors.white : colors.navy }}>{slot}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={{ borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.md, padding: 10, minHeight: 70, textAlignVertical: 'top', color: colors.navy }}
+              multiline
+              value={cbNote}
+              onChangeText={setCbNote}
+              placeholder="Optional question for your loan advisor…"
+            />
+            <GradientButton title="Confirm Callback Request" onPress={sendCallback} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
+      <LoadingOverlay visible={cbSaving} text="Sending callback request…" />
     </ScreenShell>
   );
 }
