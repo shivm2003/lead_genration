@@ -14,6 +14,8 @@ import { radii } from '../../theme/spacing';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
+  { key: 'wa_sent', label: 'WA Sent', isWa: true },
+  { key: 'wa_not_sent', label: 'WA Not Sent', isWa: true },
   { key: 'unassigned', label: 'Unassigned', isAssign: true },
   { key: 'assigned', label: 'Assigned', isAssign: true },
   { key: 'new', label: 'New' },
@@ -69,6 +71,8 @@ export default function SALeadDatabaseScreen({ navigation }) {
     try {
       const params = { page, limit: 50, search: search.trim() };
       if (filter === 'assigned' || filter === 'unassigned') params.assigned = filter;
+      else if (filter === 'wa_sent') params.waStatus = 'sent';
+      else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
       const res = await staffApi.getLeads(token, params);
       setLeads(res.leads || []);
@@ -158,6 +162,15 @@ export default function SALeadDatabaseScreen({ navigation }) {
                     <Text style={styles.meta}>+91 {lead.phone} · {lead.city || '—'}</Text>
                     <Text style={styles.meta}>{lead.loanType} · {formatINR(lead.loanAmount)}</Text>
                     <Text style={styles.meta}>Admin: {lead.assignedAdminName || 'Unassigned'} · Follow-up: {formatIST(lead.nextFollowUpAt)}</Text>
+                    {lead.whatsappSentCount > 0 && (
+                      <View style={styles.waBadge}>
+                        <Ionicons name="checkmark-circle" size={13} color="#065F46" />
+                        <Text style={styles.waBadgeTxt} numberOfLines={1}>
+                          WA Sent · {lead.lastWhatsAppTemplateName || 'Custom Message'}
+                          {lead.whatsappSentCount > 1 ? ` (${lead.whatsappSentCount}x)` : ''} · {formatIST(lead.lastWhatsAppAt)}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 </TouchableOpacity>
                 <StatusPill status={lead.status} />
@@ -233,5 +246,17 @@ const styles = StyleSheet.create({
   pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
   pgBtn: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, paddingVertical: 7, borderRadius: radii.sm },
   pgTxt: { fontSize: 12, fontWeight: '700', color: colors.navy },
+  waBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: '#D1FAE5',
+  },
+  waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 240 },
 });
 

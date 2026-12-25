@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { useToast } from '../../components/ToastProvider';
 import { SectionCard, StatusPill, LoadingState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -18,6 +19,7 @@ const CALL_OUTCOMES = [
 
 export default function AdminLeadDetailsScreen({ navigation, route }) {
   const { token, isSuperAdmin } = useStaffAuth();
+  const toast = useToast();
   const leadId = route.params?.leadId;
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -150,6 +152,7 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
         message: waMessage.trim(),
       });
       setWaOpen(false);
+      toast.show('Marked as WhatsApp Sent', 'success');
       await Linking.openURL(res.waUrl);
       load();
     } catch (err) {
@@ -170,6 +173,14 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
         {lead.email ? <Text style={styles.meta}>Email: {lead.email}</Text> : null}
         {lead.companyName ? <Text style={styles.meta}>Company: {lead.companyName} ({lead.employmentType || '—'})</Text> : null}
         {lead.remarks ? <Text style={styles.rem}>Remark: {lead.remarks}</Text> : null}
+        {lead.whatsappSentCount > 0 && (
+          <View style={styles.waBadge}>
+            <Ionicons name="checkmark-circle" size={14} color="#065F46" />
+            <Text style={styles.waBadgeTxt}>
+              WA Sent · {lead.lastWhatsAppTemplateName || 'Custom Message'} ({lead.whatsappSentCount}x) · {formatIST(lead.lastWhatsAppAt)}
+            </Text>
+          </View>
+        )}
 
         <View style={[staffStyles.row, { marginTop: 10 }]}>
           <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.navy }]} onPress={callNow}>
@@ -230,6 +241,30 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
         ))}
       </SectionCard>
 
+      <SectionCard
+        title={`WhatsApp Shared History (${(detail.whatsappLogs || []).length})`}
+        subtitle="Opening WhatsApp logs deep-link launch (OPENED_WHATSAPP) — not verified delivery."
+      >
+        {(detail.whatsappLogs || []).length === 0 ? (
+          <Text style={styles.meta}>No WhatsApp messages shared yet.</Text>
+        ) : (
+          (detail.whatsappLogs || []).map((w) => (
+            <View key={`wa-${w.id}`} style={styles.histRow}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={[styles.histTxt, { color: '#065F46' }]}>
+                  ✓ {w.template_name || 'Custom Message'}{w.template_version ? ` (v${w.template_version})` : ''}
+                </Text>
+                <Text style={styles.sub}>{w.launch_status || 'OPENED_WHATSAPP'}</Text>
+              </View>
+              <Text style={styles.waSnap}>{w.message_snapshot}</Text>
+              <Text style={styles.sub}>
+                {isSuperAdmin && w.admin_name ? `Sent by ${w.admin_name} · ` : ''}{formatIST(w.launched_at)}
+              </Text>
+            </View>
+          ))
+        )}
+      </SectionCard>
+
       <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
         <View style={staffStyles.modalBg}>
           <View style={staffStyles.modalSheet}>
@@ -280,5 +315,18 @@ const styles = StyleSheet.create({
   histRow: { paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   histTxt: { fontSize: 12.5, fontWeight: '700', color: colors.navy },
   sub: { fontSize: 10.5, color: colors.textMuted, marginTop: 1 },
+  waBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#D1FAE5',
+    alignSelf: 'flex-start',
+  },
+  waBadgeTxt: { fontSize: 11.5, fontWeight: '800', color: '#065F46' },
+  waSnap: { fontSize: 12, color: colors.textSecondary, marginTop: 4, backgroundColor: '#F8FAFC', padding: 8, borderRadius: radii.sm },
 });
 

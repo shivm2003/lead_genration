@@ -5,13 +5,14 @@ import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
 import CreateLeadModal from '../../components/CreateLeadModal';
+import { useToast } from '../../components/ToastProvider';
 import { StatusPill, LoadingState, EmptyState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
-const STATUS_FILTERS = ['all', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const STATUS_FILTERS = ['all', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
 const CALL_OUTCOMES = [
   'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
   'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
@@ -19,6 +20,7 @@ const CALL_OUTCOMES = [
 
 export default function AdminMyLeadsScreen({ navigation }) {
   const { token } = useStaffAuth();
+  const toast = useToast();
   const [leads, setLeads] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0, hasPrev: false, hasNext: false });
   const [page, setPage] = useState(1);
@@ -44,7 +46,9 @@ export default function AdminMyLeadsScreen({ navigation }) {
     setLoading(true);
     try {
       const params = { page, limit: 50, search: search.trim() };
-      if (filter !== 'all') params.status = filter;
+      if (filter === 'wa_sent') params.waStatus = 'sent';
+      else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
+      else if (filter !== 'all') params.status = filter;
       const res = await staffApi.getLeads(token, params);
       setLeads(res.leads || []);
       if (res.pagination) setPagination(res.pagination);
@@ -142,7 +146,23 @@ export default function AdminMyLeadsScreen({ navigation }) {
         templateVersion: selectedTpl?.version || null,
         message: waMessage.trim(),
       });
+      const sentLeadId = waLead.id;
+      const s = res.leadSummary || {};
+      setLeads((prev) =>
+        prev.map((item) =>
+          item.id === sentLeadId
+            ? {
+                ...item,
+                lastWhatsAppAt: s.lastWhatsAppAt || new Date().toISOString(),
+                lastWhatsAppTemplateId: s.lastWhatsAppTemplateId ?? (selectedTpl?.id || null),
+                lastWhatsAppTemplateName: s.lastWhatsAppTemplateName || selectedTpl?.template_name || 'Custom Message',
+                whatsappSentCount: s.whatsappSentCount ?? (Number(item.whatsappSentCount || 0) + 1),
+              }
+            : item
+        )
+      );
       setWaLead(null);
+      toast.show('Marked as WhatsApp Sent', 'success');
       await Linking.openURL(res.waUrl);
     } catch (err) {
       Alert.alert('WhatsApp Error', err.message);
@@ -195,6 +215,15 @@ export default function AdminMyLeadsScreen({ navigation }) {
               <Text style={styles.meta}>+91 {lead.phone} · {lead.city || '—'}</Text>
               <Text style={styles.meta}>{lead.loanType} · {formatINR(lead.loanAmount)}</Text>
               {lead.nextFollowUpAt && <Text style={styles.fu}>Follow-up: {formatIST(lead.nextFollowUpAt)}</Text>}
+              {lead.whatsappSentCount > 0 && (
+                <View style={styles.waBadge}>
+                  <Ionicons name="checkmark-circle" size={13} color="#065F46" />
+                  <Text style={styles.waBadgeTxt} numberOfLines={1}>
+                    WA Sent · {lead.lastWhatsAppTemplateName || 'Custom Message'}
+                    {lead.whatsappSentCount > 1 ? ` (${lead.whatsappSentCount}x)` : ''}
+                  </Text>
+                </View>
+              )}
             </View>
             <StatusPill status={lead.status} />
           </View>
@@ -300,5 +329,17 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '800', color: colors.navy },
   meta: { fontSize: 12, color: colors.textSecondary, marginTop: 1.5 },
   fu: { fontSize: 11, fontWeight: '700', color: '#6D28D9', marginTop: 3 },
+  waBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: '#D1FAE5',
+  },
+  waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 230 },
 });
 

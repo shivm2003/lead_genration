@@ -340,11 +340,49 @@ const initializeDatabase = async () => {
       admin_id INTEGER NOT NULL REFERENCES loan_solutions_users(id) ON DELETE CASCADE,
       template_id INTEGER REFERENCES loan_solutions_whatsapp_templates(id) ON DELETE SET NULL,
       template_version INTEGER,
+      template_name VARCHAR(150),
       message_snapshot TEXT NOT NULL,
       launch_status VARCHAR(40) NOT NULL DEFAULT 'OPENED_WHATSAPP',
       launched_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    ALTER TABLE loan_solutions_whatsapp_logs
+    ADD COLUMN IF NOT EXISTS template_name VARCHAR(150);
+
+    ALTER TABLE loan_solutions_calling_data
+    ADD COLUMN IF NOT EXISTS last_whatsapp_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS last_whatsapp_template_id INTEGER REFERENCES loan_solutions_whatsapp_templates(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS last_whatsapp_template_name VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS whatsapp_sent_count INTEGER NOT NULL DEFAULT 0;
+
+    UPDATE loan_solutions_whatsapp_logs w
+    SET template_name = COALESCE(t.template_name, 'Custom Message')
+    FROM loan_solutions_whatsapp_templates t
+    WHERE w.template_id = t.id AND w.template_name IS NULL;
+
+    UPDATE loan_solutions_whatsapp_logs
+    SET template_name = 'Custom Message'
+    WHERE template_id IS NULL AND template_name IS NULL;
+
+    UPDATE loan_solutions_calling_data c
+    SET
+      last_whatsapp_at = agg.last_launched_at,
+      last_whatsapp_template_id = agg.last_template_id,
+      last_whatsapp_template_name = agg.last_template_name,
+      whatsapp_sent_count = agg.cnt
+    FROM (
+      SELECT DISTINCT ON (w.lead_id)
+        w.lead_id,
+        w.launched_at AS last_launched_at,
+        w.template_id AS last_template_id,
+        COALESCE(w.template_name, t.template_name, 'Custom Message') AS last_template_name,
+        COUNT(*) OVER (PARTITION BY w.lead_id)::int AS cnt
+      FROM loan_solutions_whatsapp_logs w
+      LEFT JOIN loan_solutions_whatsapp_templates t ON t.id = w.template_id
+      ORDER BY w.lead_id, w.launched_at DESC, w.id DESC
+    ) agg
+    WHERE c.id = agg.lead_id AND COALESCE(c.whatsapp_sent_count, 0) = 0;
 
     CREATE TABLE IF NOT EXISTS loan_solutions_lead_followups (
       id SERIAL PRIMARY KEY,
@@ -530,6 +568,9 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_wa_logs_lead_ts
       ON loan_solutions_whatsapp_logs (lead_id, launched_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_wa_logs_launched_at
+      ON loan_solutions_whatsapp_logs (launched_at DESC);
 
     CREATE INDEX IF NOT EXISTS idx_ls_followups_admin_status
       ON loan_solutions_lead_followups (admin_id, followup_status, scheduled_at ASC);

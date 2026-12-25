@@ -18,6 +18,7 @@ export function SAMoreMenuScreen({ navigation }) {
     { key: 'SAAdmins', icon: 'people', title: 'Admin Management', sub: 'Create, edit, reset password & deactivate' },
     { key: 'SAExcelImport', icon: 'cloud-upload', title: 'Excel / CSV Import', sub: 'Upload, map columns, dedup & history' },
     { key: 'SACallAudit', icon: 'call', title: 'Call Audit Logs', sub: 'Internal server UTC/IST timestamps & CSV' },
+    { key: 'SAWhatsAppActivity', icon: 'chatbubble-ellipses', title: 'WhatsApp Activity', sub: 'Track which lead received which template & by whom' },
     { key: 'SAWhatsAppTemplates', icon: 'logo-whatsapp', title: 'WhatsApp Templates', sub: 'Variables, categories & version history' },
     { key: 'SAAnalytics', icon: 'bar-chart', title: 'Performance Analytics', sub: 'Employee comparison & Excel export' },
     { key: 'SAFollowUps', icon: 'alarm', title: 'Follow-Up Monitoring', sub: 'Today, overdue & cross-admin queue' },

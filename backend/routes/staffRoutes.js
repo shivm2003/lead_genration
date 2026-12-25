@@ -166,6 +166,10 @@ function sanitizeLeadForStaff(row, isSuperAdmin) {
     remarks: row.remarks || '',
     doNotContact: Boolean(row.do_not_contact || String(row.status || '').toLowerCase() === 'do_not_contact'),
     nextFollowUpAt: row.next_follow_up_at || null,
+    lastWhatsAppAt: row.last_whatsapp_at || null,
+    lastWhatsAppTemplateId: row.last_whatsapp_template_id || null,
+    lastWhatsAppTemplateName: row.last_whatsapp_template_name || null,
+    whatsappSentCount: Number(row.whatsapp_sent_count || 0),
     assignedAdminId: row.assigned_admin_id || null,
     assignedAdminName: row.assigned_admin_name || null,
     assignedAt: row.assigned_at || null,
@@ -1552,6 +1556,12 @@ function createStaffRouter(pool) {
         params.push(loanType);
         conditions.push(`c.loan_type = $${params.length}`);
       }
+      const waStatus = String(req.query.waStatus || '').trim().toLowerCase();
+      if (waStatus === 'sent') {
+        conditions.push('COALESCE(c.whatsapp_sent_count, 0) > 0');
+      } else if (waStatus === 'not_sent') {
+        conditions.push('COALESCE(c.whatsapp_sent_count, 0) = 0');
+      }
       const search = String(req.query.search || '').trim();
       if (search) {
         params.push(`%${search}%`);
@@ -1601,7 +1611,20 @@ function createStaffRouter(pool) {
       const [notesRes, histRes, waRes, fuRes, callsRes] = await Promise.all([
         pool.query(`SELECT id, note_type, content, created_by, created_at FROM loan_solutions_calling_notes WHERE calling_id = $1 ORDER BY created_at DESC LIMIT 50;`, [id]),
         pool.query(`SELECT h.*, u.full_name AS changed_by_name FROM loan_solutions_lead_status_history h LEFT JOIN loan_solutions_users u ON u.id = h.changed_by WHERE h.lead_id = $1 ORDER BY h.changed_at DESC LIMIT 50;`, [id]),
-        pool.query(`SELECT id, template_id, template_version, message_snapshot, launch_status, launched_at FROM loan_solutions_whatsapp_logs WHERE lead_id = $1 ORDER BY launched_at DESC LIMIT 30;`, [id]),
+        pool.query(
+          `
+            SELECT w.id, w.template_id, w.template_version,
+                   COALESCE(w.template_name, t.template_name, 'Custom Message') AS template_name,
+                   w.message_snapshot, w.launch_status, w.launched_at,
+                   u.full_name AS admin_name
+            FROM loan_solutions_whatsapp_logs w
+            LEFT JOIN loan_solutions_whatsapp_templates t ON t.id = w.template_id
+            LEFT JOIN loan_solutions_users u ON u.id = w.admin_id
+            WHERE w.lead_id = $1
+            ORDER BY w.launched_at DESC LIMIT 30;
+          `,
+          [id]
+        ),
         pool.query(`SELECT id, scheduled_date, scheduled_time, scheduled_at, followup_status, notes, completed_at FROM loan_solutions_lead_followups WHERE lead_id = $1 ORDER BY scheduled_at DESC LIMIT 30;`, [id]),
         pool.query(`SELECT id, call_outcome, outcome_notes, outcome_recorded_at ${isSA ? ', call_initiated_at' : ''} FROM loan_solutions_call_events WHERE lead_id = $1 ORDER BY id DESC LIMIT 30;`, [id])
       ]);

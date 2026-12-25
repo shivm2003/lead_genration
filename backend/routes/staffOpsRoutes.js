@@ -440,27 +440,255 @@ function createStaffOpsRouter(pool) {
     const messageSnapshot = String(req.body?.message || '').trim().slice(0, 4000);
     if (!Number.isFinite(leadId) || !messageSnapshot) return res.status(400).json({ error: 'leadId and message required.' });
 
-    const leadRes = await pool.query(`SELECT phone, assigned_admin_id, do_not_contact, status FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [leadId]);
-    if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
-    const lead = leadRes.rows[0];
-    if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(lead.assigned_admin_id) !== req.staff.userId) {
-      return res.status(403).json({ error: 'Not authorized for this lead.' });
-    }
-    if (lead.do_not_contact || String(lead.status).toLowerCase() === 'do_not_contact') {
-      return res.status(403).json({ error: 'Customer is marked Do Not Contact.' });
-    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const leadRes = await client.query(
+        `SELECT id, full_name, phone, assigned_admin_id, do_not_contact, status FROM loan_solutions_calling_data WHERE id = $1 FOR UPDATE;`,
+        [leadId]
+      );
+      if (leadRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Lead not found.' });
+      }
+      const lead = leadRes.rows[0];
+      if (req.staff.staffRole !== 'SUPER_ADMIN' && Number(lead.assigned_admin_id) !== req.staff.userId) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Not authorized for this lead.' });
+      }
+      if (lead.do_not_contact || String(lead.status).toLowerCase() === 'do_not_contact') {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Customer is marked Do Not Contact.' });
+      }
 
-    const ins = await pool.query(
-      `INSERT INTO loan_solutions_whatsapp_logs (lead_id, admin_id, template_id, template_version, message_snapshot, launch_status) VALUES ($1,$2,$3,$4,$5,'OPENED_WHATSAPP') RETURNING *;`,
-      [leadId, req.staff.userId, templateId, templateVersion, messageSnapshot]
-    );
-    const digits = normalizeMobilePhone(lead.phone);
-    res.status(201).json({
-      success: true,
-      log: ins.rows[0],
-      waUrl: `https://wa.me/91${digits}?text=${encodeURIComponent(messageSnapshot)}`,
-      note: 'Opening WhatsApp does not verify delivery or read receipt.'
-    });
+      let resolvedTemplateName = 'Custom Message';
+      let resolvedTemplateId = templateId;
+      let resolvedTemplateVersion = templateVersion;
+      if (Number.isFinite(templateId)) {
+        const tRes = await client.query(
+          `SELECT id, template_name, version FROM loan_solutions_whatsapp_templates WHERE id = $1 LIMIT 1;`,
+          [templateId]
+        );
+        if (tRes.rowCount > 0) {
+          resolvedTemplateName = tRes.rows[0].template_name || 'Custom Message';
+          resolvedTemplateVersion = resolvedTemplateVersion || tRes.rows[0].version;
+        } else {
+          resolvedTemplateId = null;
+        }
+      }
+
+      const ins = await client.query(
+        `
+          INSERT INTO loan_solutions_whatsapp_logs
+            (lead_id, admin_id, template_id, template_version, template_name, message_snapshot, launch_status)
+          VALUES ($1, $2, $3, $4, $5, $6, 'OPENED_WHATSAPP')
+          RETURNING *;
+        `,
+        [leadId, req.staff.userId, resolvedTemplateId, resolvedTemplateVersion, resolvedTemplateName, messageSnapshot]
+      );
+
+      const updLead = await client.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET
+            last_whatsapp_at = CURRENT_TIMESTAMP,
+            last_whatsapp_template_id = $2,
+            last_whatsapp_template_name = $3,
+            whatsapp_sent_count = COALESCE(whatsapp_sent_count, 0) + 1,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1
+          RETURNING last_whatsapp_at, last_whatsapp_template_id, last_whatsapp_template_name, whatsapp_sent_count;
+        `,
+        [leadId, resolvedTemplateId, resolvedTemplateName]
+      );
+
+      await client.query(
+        `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'whatsapp', $2, $3);`,
+        [leadId, `WhatsApp shared using template: ${resolvedTemplateName}`, req.staff.name]
+      );
+
+      await client.query('COMMIT');
+
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'WHATSAPP_SHARED',
+        entityType: 'lead',
+        entityId: String(leadId),
+        newValues: {
+          templateId: resolvedTemplateId,
+          templateName: resolvedTemplateName,
+          templateVersion: resolvedTemplateVersion
+        },
+        ipAddress: getClientIp(req)
+      });
+
+      emitStaffEvent('whatsapp', {
+        adminId: req.staff.userId,
+        adminName: req.staff.name,
+        leadId,
+        templateId: resolvedTemplateId,
+        templateName: resolvedTemplateName
+      });
+
+      const summaryRow = updLead.rows[0] || {};
+      const digits = normalizeMobilePhone(lead.phone);
+      res.status(201).json({
+        success: true,
+        log: ins.rows[0],
+        leadSummary: {
+          lastWhatsAppAt: summaryRow.last_whatsapp_at,
+          lastWhatsAppTemplateId: summaryRow.last_whatsapp_template_id,
+          lastWhatsAppTemplateName: summaryRow.last_whatsapp_template_name,
+          whatsappSentCount: Number(summaryRow.whatsapp_sent_count || 1)
+        },
+        waUrl: `https://wa.me/91${digits}?text=${encodeURIComponent(messageSnapshot)}`,
+        note: 'Opening WhatsApp does not verify delivery or read receipt.'
+      });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      console.error('[WhatsApp] Activity error:', err.message);
+      res.status(500).json({ error: 'Failed to log WhatsApp activity.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  function buildWhatsAppLogsFilter(query) {
+    const conds = [];
+    const params = [];
+    if (query.adminId && Number.isFinite(Number(query.adminId))) {
+      params.push(Number(query.adminId));
+      conds.push(`w.admin_id = $${params.length}`);
+    }
+    if (query.templateId && Number.isFinite(Number(query.templateId))) {
+      params.push(Number(query.templateId));
+      conds.push(`w.template_id = $${params.length}`);
+    }
+    if (query.leadId && Number.isFinite(Number(query.leadId))) {
+      params.push(Number(query.leadId));
+      conds.push(`w.lead_id = $${params.length}`);
+    }
+    if (query.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(String(query.dateFrom))) {
+      params.push(`${query.dateFrom}T00:00:00+05:30`);
+      conds.push(`w.launched_at >= $${params.length}::timestamptz`);
+    }
+    if (query.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(String(query.dateTo))) {
+      params.push(`${query.dateTo}T23:59:59+05:30`);
+      conds.push(`w.launched_at <= $${params.length}::timestamptz`);
+    }
+    const search = String(query.search || '').trim();
+    if (search) {
+      params.push(`%${search}%`);
+      conds.push(
+        `(CAST(w.lead_id AS TEXT) ILIKE $${params.length} OR c.full_name ILIKE $${params.length} OR c.phone ILIKE $${params.length} OR COALESCE(w.template_name, t.template_name, 'Custom Message') ILIKE $${params.length})`
+      );
+    }
+    return { where: conds.length ? `WHERE ${conds.join(' AND ')}` : '', params };
+  }
+
+  router.get('/superadmin/whatsapp-logs', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 50));
+      const { where, params } = buildWhatsAppLogsFilter(req.query);
+
+      const countRes = await pool.query(
+        `
+          SELECT COUNT(*)::int AS total
+          FROM loan_solutions_whatsapp_logs w
+          JOIN loan_solutions_calling_data c ON c.id = w.lead_id
+          LEFT JOIN loan_solutions_whatsapp_templates t ON t.id = w.template_id
+          ${where};
+        `,
+        params
+      );
+      const total = countRes.rows[0]?.total ?? 0;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const offset = (safePage - 1) * pageSize;
+
+      const listRes = await pool.query(
+        `
+          SELECT
+            w.id,
+            w.lead_id,
+            c.full_name AS customer_name,
+            c.phone,
+            c.loan_type,
+            c.status AS lead_status,
+            w.admin_id,
+            u.full_name AS admin_name,
+            u.employee_id,
+            w.template_id,
+            COALESCE(w.template_name, t.template_name, 'Custom Message') AS template_name,
+            w.template_version,
+            w.message_snapshot,
+            w.launch_status,
+            w.launched_at
+          FROM loan_solutions_whatsapp_logs w
+          JOIN loan_solutions_calling_data c ON c.id = w.lead_id
+          JOIN loan_solutions_users u ON u.id = w.admin_id
+          LEFT JOIN loan_solutions_whatsapp_templates t ON t.id = w.template_id
+          ${where}
+          ORDER BY w.launched_at DESC, w.id DESC
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2};
+        `,
+        [...params, pageSize, offset]
+      );
+
+      res.json({
+        note: 'Opening WhatsApp (OPENED_WHATSAPP) logs deep-link launch only — not verified delivery or read receipt.',
+        logs: listRes.rows,
+        pagination: { page: safePage, pageSize, total, totalPages }
+      });
+    } catch (err) {
+      console.error('[SuperAdmin] WhatsApp logs error:', err.message);
+      res.status(500).json({ error: 'Failed to load WhatsApp activity logs.' });
+    }
+  });
+
+  router.get('/superadmin/whatsapp-logs/export.csv', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const { where, params } = buildWhatsAppLogsFilter(req.query);
+      const r = await pool.query(
+        `
+          SELECT
+            w.id, w.lead_id, c.full_name AS customer_name, c.phone, c.loan_type,
+            u.full_name AS admin_name,
+            COALESCE(w.template_name, t.template_name, 'Custom Message') AS template_name,
+            w.template_version, w.launch_status, w.launched_at, w.message_snapshot
+          FROM loan_solutions_whatsapp_logs w
+          JOIN loan_solutions_calling_data c ON c.id = w.lead_id
+          JOIN loan_solutions_users u ON u.id = w.admin_id
+          LEFT JOIN loan_solutions_whatsapp_templates t ON t.id = w.template_id
+          ${where}
+          ORDER BY w.launched_at DESC, w.id DESC
+          LIMIT 5000;
+        `,
+        params
+      );
+      const header = ['Log ID', 'Lead ID', 'Customer', 'Mobile', 'Loan Type', 'Sent By Admin', 'Template Used', 'Version', 'Launch Status', 'Launched (IST)', 'Message Snapshot'].join(',');
+      const lines = r.rows.map((x) => [
+        x.id,
+        x.lead_id,
+        x.customer_name,
+        x.phone,
+        x.loan_type,
+        x.admin_name,
+        x.template_name,
+        x.template_version || '',
+        x.launch_status,
+        formatTimestampIST(x.launched_at),
+        x.message_snapshot
+      ].map(sanitizeCsvCell).join(','));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="whatsapp-activity-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.send(`\uFEFF${[header, ...lines].join('\r\n')}\r\n`);
+    } catch (err) {
+      console.error('[SuperAdmin] WhatsApp logs export error:', err.message);
+      res.status(500).json({ error: 'Failed to export WhatsApp logs.' });
+    }
   });
 
   // ═══════════════════ FOLLOW-UPS ═══════════════════

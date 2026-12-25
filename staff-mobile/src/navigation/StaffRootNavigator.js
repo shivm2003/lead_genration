@@ -17,6 +17,7 @@ import SAExcelImportScreen from '../screens/superadmin/SAExcelImportScreen';
 import SAIndividualAssignScreen from '../screens/superadmin/SAIndividualAssignScreen';
 import SAReassignScreen from '../screens/superadmin/SAReassignScreen';
 import SACallAuditScreen from '../screens/superadmin/SACallAuditScreen';
+import SAWhatsAppActivityScreen from '../screens/superadmin/SAWhatsAppActivityScreen';
 import SAWhatsAppTemplatesScreen from '../screens/superadmin/SAWhatsAppTemplatesScreen';
 import {
   SAMoreMenuScreen,
@@ -130,6 +131,7 @@ export default function StaffRootNavigator() {
           <Stack.Screen name="SAIndividualAssign" component={SAIndividualAssignScreen} />
           <Stack.Screen name="SAReassign" component={SAReassignScreen} />
           <Stack.Screen name="SACallAudit" component={SACallAuditScreen} />
+          <Stack.Screen name="SAWhatsAppActivity" component={SAWhatsAppActivityScreen} />
           <Stack.Screen name="SAWhatsAppTemplates" component={SAWhatsAppTemplatesScreen} />
           <Stack.Screen name="SAAutoAssignSettings" component={SAAutoAssignSettingsScreen} />
           <Stack.Screen name="SAAnalytics" component={SAAnalyticsScreen} />

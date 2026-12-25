@@ -131,6 +131,8 @@ export const staffApi = {
   prepareWhatsAppMessage: (token, leadId, templateId) =>
     request('/whatsapp/prepare-message', { method: 'POST', token, body: { leadId, templateId } }),
   logWhatsAppActivity: (token, payload) => request('/whatsapp/activity', { method: 'POST', token, body: payload }),
+  getSuperAdminWhatsAppLogs: (token, params = {}) =>
+    request(`/superadmin/whatsapp-logs${buildQuery(params)}`, { token }),
 
   // Follow-ups
   getFollowUps: (token, params = {}) => request(`/followups${buildQuery(params)}`, { token }),
