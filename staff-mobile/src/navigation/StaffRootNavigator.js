@@ -31,6 +31,9 @@ import {
 import AdminDashboardScreen from '../screens/admin/AdminDashboardScreen';
 import AdminMyLeadsScreen from '../screens/admin/AdminMyLeadsScreen';
 import AdminLeadDetailsScreen from '../screens/admin/AdminLeadDetailsScreen';
+import AdminCallQueueScreen from '../screens/admin/AdminCallQueueScreen';
+import AdminLoanToolsScreen from '../screens/admin/AdminLoanToolsScreen';
+import AdminNotificationsScreen from '../screens/admin/AdminNotificationsScreen';
 import {
   AdminFollowUpsScreen,
   AdminPerformanceScreen,
@@ -135,11 +138,15 @@ export default function StaffRootNavigator() {
           <Stack.Screen name="SAAuditLogs" component={SAAuditLogsScreen} />
           <Stack.Screen name="SASettings" component={SASettingsScreen} />
           <Stack.Screen name="AdminLeadDetails" component={AdminLeadDetailsScreen} />
+          <Stack.Screen name="AdminLoanTools" component={AdminLoanToolsScreen} />
         </Stack.Navigator>
       ) : (
         <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
           <Stack.Screen name="AdminTabs" component={AdminTabs} />
           <Stack.Screen name="AdminLeadDetails" component={AdminLeadDetailsScreen} />
+          <Stack.Screen name="AdminCallQueue" component={AdminCallQueueScreen} />
+          <Stack.Screen name="AdminLoanTools" component={AdminLoanToolsScreen} />
+          <Stack.Screen name="AdminNotifications" component={AdminNotificationsScreen} />
           <Stack.Screen name="AdminCallHistory" component={AdminCallHistoryScreen} />
         </Stack.Navigator>
       )}

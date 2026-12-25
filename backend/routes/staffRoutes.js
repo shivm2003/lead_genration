@@ -910,6 +910,13 @@ function createStaffRouter(pool) {
     res.json({ success: true });
   });
 
+  router.patch('/notifications/:id/read', auth, async (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid notification ID.' });
+    await pool.query(`UPDATE loan_solutions_staff_notifications SET is_read = TRUE WHERE id = $1 AND user_id = $2;`, [id, req.staff.userId]);
+    res.json({ success: true });
+  });
+
   // ═══════════════════ EXCEL / CSV IMPORT (SUPER ADMIN ONLY) ═══════════════════
   router.post('/leads/import/preview', auth, requireSuperAdmin, (req, res, next) => {
     upload.single('file')(req, res, (err) => {
@@ -1592,6 +1599,49 @@ function createStaffRouter(pool) {
     }
   });
 
+  router.get('/leads/queue', auth, async (req, res) => {
+    try {
+      const uid = req.staff.userId;
+      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 25));
+      const r = await pool.query(
+        `
+          SELECT c.*,
+                 u.full_name AS assigned_admin_name,
+                 (SELECT COUNT(*)::int FROM loan_solutions_call_events ce WHERE ce.lead_id = c.id) AS call_count
+          FROM loan_solutions_calling_data c
+          LEFT JOIN loan_solutions_users u ON u.id = c.assigned_admin_id
+          WHERE c.assigned_admin_id = $1
+            AND c.is_archived = FALSE
+            AND c.do_not_contact = FALSE
+            AND LOWER(c.status) NOT IN ('converted', 'lead', 'not_interested', 'invalid', 'do_not_contact')
+          ORDER BY
+            CASE
+              WHEN c.next_follow_up_at IS NOT NULL AND c.next_follow_up_at <= CURRENT_TIMESTAMP THEN 0
+              WHEN LOWER(c.status) = 'new' THEN 1
+              WHEN LOWER(c.status) = 'follow_up' THEN 2
+              WHEN LOWER(c.status) = 'pending' THEN 3
+              ELSE 4
+            END ASC,
+            c.next_follow_up_at ASC NULLS LAST,
+            c.updated_at ASC,
+            c.id ASC
+          LIMIT $2;
+        `,
+        [uid, limit]
+      );
+      const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+      res.json({
+        queue: r.rows.map((row) => ({
+          ...sanitizeLeadForStaff(row, isSA),
+          callCount: Number(row.call_count || 0),
+        })),
+      });
+    } catch (err) {
+      console.error('[StaffLeads] Queue error:', err.message);
+      res.status(500).json({ error: 'Failed to load calling queue.' });
+    }
+  });
+
   router.get('/leads/:id', auth, async (req, res) => {
     try {
       const id = Number.parseInt(req.params.id, 10);
@@ -1705,6 +1755,142 @@ function createStaffRouter(pool) {
     } catch (err) {
       console.error('[StaffLeads] Status error:', err.message);
       res.status(500).json({ error: 'Failed to update lead status.' });
+    }
+  });
+
+  router.patch('/leads/:id/details', auth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid lead ID.' });
+      const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+      const prevRes = await pool.query(`SELECT * FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [id]);
+      if (prevRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      const prev = prevRes.rows[0];
+      if (!isSA && Number(prev.assigned_admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'You can only edit your assigned leads.' });
+      }
+
+      const loanType = req.body?.loanType !== undefined ? String(req.body.loanType).trim().slice(0, 80) : prev.loan_type;
+      const loanAmount = req.body?.loanAmount !== undefined && String(req.body.loanAmount).trim() !== ''
+        ? (Number.isFinite(Number(req.body.loanAmount)) ? Number(req.body.loanAmount) : prev.loan_amount)
+        : prev.loan_amount;
+      const city = req.body?.city !== undefined ? String(req.body.city).trim().slice(0, 100) : prev.city;
+      const employmentType = req.body?.employmentType !== undefined ? String(req.body.employmentType).trim().slice(0, 80) : prev.employment_type;
+      const companyName = req.body?.companyName !== undefined ? String(req.body.companyName).trim().slice(0, 150) : prev.company_name;
+      const alternateMobile = req.body?.alternateMobile !== undefined ? String(req.body.alternateMobile).trim().slice(0, 20) : prev.alternate_mobile;
+
+      const upd = await pool.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET loan_type = $2,
+              loan_amount = $3,
+              city = $4,
+              employment_type = $5,
+              company_name = $6,
+              alternate_mobile = $7,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1 RETURNING *;
+        `,
+        [id, loanType, loanAmount, city, employmentType, companyName, alternateMobile]
+      );
+      await pool.query(
+        `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'note', $2, $3);`,
+        [id, `Details updated (${loanType}${loanAmount ? `, ₹${loanAmount}` : ''}${city ? `, ${city}` : ''})`, req.staff.name]
+      );
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'LEAD_DETAILS_UPDATED',
+        entityType: 'calling_lead',
+        entityId: String(id),
+        oldValues: { loanType: prev.loan_type, loanAmount: prev.loan_amount, city: prev.city },
+        newValues: { loanType, loanAmount, city, employmentType },
+        ipAddress: getClientIp(req)
+      });
+      res.json({ success: true, lead: sanitizeLeadForStaff(upd.rows[0], isSA) });
+    } catch (err) {
+      console.error('[StaffLeads] Details update error:', err.message);
+      res.status(500).json({ error: 'Failed to update lead details.' });
+    }
+  });
+
+  function buildDefaultDocs(loanType) {
+    const base = [
+      { docKey: 'pan_card', docLabel: 'PAN Card' },
+      { docKey: 'aadhaar_card', docLabel: 'Aadhaar Card' },
+      { docKey: 'bank_statement_6m', docLabel: '6 Months Bank Statement' },
+      { docKey: 'income_proof', docLabel: 'Last 3 Months Salary Slips / 2 Yrs ITR' },
+      { docKey: 'photo', docLabel: 'Passport Size Photograph' },
+    ];
+    const lt = String(loanType || '').toLowerCase();
+    if (lt.includes('home') || lt.includes('property') || lt.includes('lap')) {
+      base.push({ docKey: 'property_papers', docLabel: 'Property Chain / Allotment Papers' });
+    }
+    if (lt.includes('business')) {
+      base.push({ docKey: 'gst_udyam', docLabel: 'GST / Udyam Registration & Business Proof' });
+    }
+    return base;
+  }
+
+  router.get('/leads/:id/documents', auth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid lead ID.' });
+      const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+      const leadRes = await pool.query(`SELECT id, loan_type, assigned_admin_id FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [id]);
+      if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      const lead = leadRes.rows[0];
+      if (!isSA && Number(lead.assigned_admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'Not authorized for this lead.' });
+      }
+      const saved = await pool.query(`SELECT doc_key, doc_label, doc_status, updated_at FROM loan_solutions_lead_documents WHERE lead_id = $1;`, [id]);
+      const map = new Map(saved.rows.map((r) => [r.doc_key, r]));
+      const defaults = buildDefaultDocs(lead.loan_type);
+      const documents = defaults.map((d) => {
+        const s = map.get(d.docKey);
+        return {
+          docKey: d.docKey,
+          docLabel: s?.doc_label || d.docLabel,
+          docStatus: s?.doc_status || 'pending',
+          updatedAt: s?.updated_at || null,
+        };
+      });
+      res.json({ documents });
+    } catch (err) {
+      console.error('[StaffLeads] Get docs error:', err.message);
+      res.status(500).json({ error: 'Failed to load documents.' });
+    }
+  });
+
+  router.patch('/leads/:id/documents', auth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      const docKey = String(req.body?.docKey || '').trim().slice(0, 60);
+      const docLabel = String(req.body?.docLabel || docKey).trim().slice(0, 120);
+      const docStatus = String(req.body?.docStatus || 'pending').trim().toLowerCase();
+      if (!Number.isFinite(id) || !docKey || !['pending', 'received', 'verified'].includes(docStatus)) {
+        return res.status(400).json({ error: 'Valid leadId, docKey, and docStatus (pending|received|verified) required.' });
+      }
+      const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+      const leadRes = await pool.query(`SELECT id, assigned_admin_id FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [id]);
+      if (leadRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      if (!isSA && Number(leadRes.rows[0].assigned_admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'Not authorized for this lead.' });
+      }
+      const up = await pool.query(
+        `
+          INSERT INTO loan_solutions_lead_documents (lead_id, doc_key, doc_label, doc_status, updated_by, updated_at)
+          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+          ON CONFLICT (lead_id, doc_key)
+          DO UPDATE SET doc_status = EXCLUDED.doc_status, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP
+          RETURNING doc_key, doc_label, doc_status, updated_at;
+        `,
+        [id, docKey, docLabel, docStatus, req.staff.userId]
+      );
+      res.json({ success: true, document: { docKey: up.rows[0].doc_key, docLabel: up.rows[0].doc_label, docStatus: up.rows[0].doc_status, updatedAt: up.rows[0].updated_at } });
+    } catch (err) {
+      console.error('[StaffLeads] Patch doc error:', err.message);
+      res.status(500).json({ error: 'Failed to update document status.' });
     }
   });
 

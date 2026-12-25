@@ -889,31 +889,55 @@ function createStaffOpsRouter(pool) {
 
   router.get('/analytics/admin', auth, async (req, res) => {
     const uid = req.staff.userId;
-    const r = await pool.query(`
-      SELECT
-        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE) AS assigned,
-        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'new') AS new_count,
-        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'pending') AS pending_count,
-        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'interested') AS interested,
-        (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) IN ('converted','lead')) AS converted,
-        (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1 AND (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
-        (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1) AS total_calls,
-        (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'completed') AS followups_completed,
-        (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'pending') AS followups_pending;
-    `, [uid]);
+    const [r, calledRes, streakRes] = await Promise.all([
+      pool.query(`
+        SELECT
+          (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE) AS assigned,
+          (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'new') AS new_count,
+          (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'pending') AS pending_count,
+          (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) = 'interested') AS interested,
+          (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE AND LOWER(status) IN ('converted','lead')) AS converted,
+          (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1 AND (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+          (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE admin_id = $1) AS total_calls,
+          (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'completed') AS followups_completed,
+          (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE admin_id = $1 AND followup_status = 'pending') AS followups_pending;
+      `, [uid]),
+      pool.query(`
+        SELECT COUNT(DISTINCT ce.lead_id)::int AS called_leads
+        FROM loan_solutions_call_events ce
+        JOIN loan_solutions_calling_data c ON c.id = ce.lead_id
+        WHERE c.assigned_admin_id = $1 AND c.is_archived = FALSE;
+      `, [uid]),
+      pool.query(`
+        SELECT COUNT(DISTINCT (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date)::int AS active_days
+        FROM loan_solutions_call_events
+        WHERE admin_id = $1 AND call_initiated_at >= CURRENT_TIMESTAMP - INTERVAL '14 days';
+      `, [uid]),
+    ]);
     const k = r.rows[0] || {};
+    const assigned = k.assigned ?? 0;
+    const interested = k.interested ?? 0;
+    const converted = k.converted ?? 0;
     res.json({
       stats: {
-        totalAssigned: k.assigned ?? 0,
+        totalAssigned: assigned,
         newLeads: k.new_count ?? 0,
         pendingLeads: k.pending_count ?? 0,
-        interestedLeads: k.interested ?? 0,
-        convertedLeads: k.converted ?? 0,
+        interestedLeads: interested,
+        convertedLeads: converted,
         callsInitiatedToday: k.calls_today ?? 0,
+        dailyCallTarget: 50,
         totalCallsInitiated: k.total_calls ?? 0,
         followUpsCompleted: k.followups_completed ?? 0,
         followUpsPending: k.followups_pending ?? 0,
-        conversionRate: (k.assigned || 0) > 0 ? Number(((k.converted / k.assigned) * 100).toFixed(1)) : 0
+        activeDays14d: streakRes.rows[0]?.active_days ?? 0,
+        conversionRate: assigned > 0 ? Number(((converted / assigned) * 100).toFixed(1)) : 0,
+        funnel: {
+          assigned,
+          called: calledRes.rows[0]?.called_leads ?? 0,
+          interested,
+          converted
+        }
       }
     });
   });

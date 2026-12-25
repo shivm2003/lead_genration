@@ -453,6 +453,17 @@ const initializeDatabase = async () => {
       is_read BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS loan_solutions_lead_documents (
+      id SERIAL PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES loan_solutions_calling_data(id) ON DELETE CASCADE,
+      doc_key VARCHAR(60) NOT NULL,
+      doc_label VARCHAR(120) NOT NULL,
+      doc_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      updated_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (lead_id, doc_key)
+    );
   `;
 
   const notesTableText = `

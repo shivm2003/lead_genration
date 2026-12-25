@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, Linking, AppState, StyleSheet } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
@@ -42,6 +43,7 @@ export default function AdminMyLeadsScreen({ navigation }) {
   const [selectedTpl, setSelectedTpl] = useState(null);
   const [waMessage, setWaMessage] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [offlineCached, setOfflineCached] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -51,10 +53,23 @@ export default function AdminMyLeadsScreen({ navigation }) {
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
       const res = await staffApi.getLeads(token, params);
-      setLeads(res.leads || []);
+      const rows = res.leads || [];
+      setLeads(rows);
+      setOfflineCached(false);
       if (res.pagination) setPagination(res.pagination);
+      if (page === 1 && filter === 'all' && !search.trim()) {
+        const cachePath = `${FileSystem.cacheDirectory}admin_leads_cache.json`;
+        FileSystem.writeAsStringAsync(cachePath, JSON.stringify(rows)).catch(() => {});
+      }
     } catch (err) {
-      Alert.alert('Load Error', err.message);
+      const cachePath = `${FileSystem.cacheDirectory}admin_leads_cache.json`;
+      const cached = await FileSystem.readAsStringAsync(cachePath).catch(() => null);
+      if (cached) {
+        setLeads(JSON.parse(cached));
+        setOfflineCached(true);
+      } else {
+        Alert.alert('Load Error', err.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -181,6 +196,9 @@ export default function AdminMyLeadsScreen({ navigation }) {
       <BrandHeader
         rightSlot={
           <View style={staffStyles.row}>
+            <TouchableOpacity style={styles.refBtn} onPress={() => navigation.navigate('AdminCallQueue')}>
+              <Ionicons name="flash" size={18} color={colors.bluePrimary} />
+            </TouchableOpacity>
             <TouchableOpacity style={styles.refBtn} onPress={() => setCreateOpen(true)}>
               <Ionicons name="add" size={20} color={colors.bluePrimary} />
             </TouchableOpacity>
@@ -192,6 +210,7 @@ export default function AdminMyLeadsScreen({ navigation }) {
       />
 
       <Text style={styles.title}>My Assigned Leads ({pagination.total})</Text>
+      {offlineCached ? <Text style={styles.offlineBanner}>Showing cached leads (offline mode)</Text> : null}
       <TextInput
         style={[staffStyles.input, { marginTop: 8 }]}
         placeholder="Search name, mobile or city…"
@@ -289,6 +308,13 @@ export default function AdminMyLeadsScreen({ navigation }) {
               ))}
             </View>
             <Text style={staffStyles.label}>Notes</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 6 }}>
+              {['Asked to call after salary', 'Comparing rates', 'Docs pending on WA', 'Ringing / no response'].map((r) => (
+                <TouchableOpacity key={r} style={staffStyles.chip} onPress={() => setOutcomeNotes(r)}>
+                  <Text style={staffStyles.chipText}>{r}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
             <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={outcomeNotes} onChangeText={setOutcomeNotes} placeholder="Enter summary of call…" />
             <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12 }} />
           </View>
@@ -333,6 +359,7 @@ export default function AdminMyLeadsScreen({ navigation }) {
 const styles = StyleSheet.create({
   refBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.borderLight },
   title: { fontSize: 21, fontWeight: '900', color: colors.navy, marginTop: 4 },
+  offlineBanner: { fontSize: 11.5, fontWeight: '800', color: '#B45309', backgroundColor: '#FEF3C7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radii.sm, marginTop: 4 },
   name: { fontSize: 15, fontWeight: '800', color: colors.navy },
   meta: { fontSize: 12, color: colors.textSecondary, marginTop: 1.5 },
   fu: { fontSize: 11, fontWeight: '700', color: '#6D28D9', marginTop: 3 },

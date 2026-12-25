@@ -57,6 +57,7 @@ export const staffApi = {
     request('/activity/event', { method: 'POST', token, body: { eventType, screenName, metadata } }),
   getNotifications: (token) => request('/notifications', { token }),
   markNotificationsRead: (token) => request('/notifications/read', { method: 'PATCH', token }),
+  markNotificationRead: (token, id) => request(`/notifications/${id}/read`, { method: 'PATCH', token }),
 
   // Super Admin — Monitoring & Admins
   getActivityMonitor: (token) => request('/superadmin/activity', { token }),
@@ -97,7 +98,11 @@ export const staffApi = {
 
   // Leads
   getLeads: (token, params = {}) => request(`/leads${buildQuery(params)}`, { token }),
+  getCallQueue: (token, limit = 25) => request(`/leads/queue?limit=${limit}`, { token }),
   getLeadDetail: (token, id) => request(`/leads/${id}`, { token }),
+  updateLeadDetails: (token, id, payload) => request(`/leads/${id}/details`, { method: 'PATCH', token, body: payload }),
+  getLeadDocuments: (token, id) => request(`/leads/${id}/documents`, { token }),
+  updateLeadDocument: (token, id, payload) => request(`/leads/${id}/documents`, { method: 'PATCH', token, body: payload }),
   createLead: (token, payload) => request('/leads', { method: 'POST', token, body: payload }),
   updateLead: (token, id, payload) => request(`/leads/${id}`, { method: 'PUT', token, body: payload }),
   updateLeadStatus: (token, id, payload) => request(`/leads/${id}/status`, { method: 'PATCH', token, body: payload }),

@@ -38,13 +38,25 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   const [selectedTpl, setSelectedTpl] = useState(null);
   const [waMessage, setWaMessage] = useState('');
   const [savingText, setSavingText] = useState('');
+  const [documents, setDocuments] = useState([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [edLoanType, setEdLoanType] = useState('');
+  const [edLoanAmount, setEdLoanAmount] = useState('');
+  const [edCity, setEdCity] = useState('');
+  const [edEmpType, setEdEmpType] = useState('');
+  const [edCompany, setEdCompany] = useState('');
+  const [edAltPhone, setEdAltPhone] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await staffApi.getLeadDetail(token, leadId);
+      const [res, docRes] = await Promise.all([
+        staffApi.getLeadDetail(token, leadId),
+        staffApi.getLeadDocuments(token, leadId).catch(() => ({ documents: [] })),
+      ]);
       setDetail(res);
       setNewStatus(res.lead?.status || 'new');
+      setDocuments(docRes.documents || []);
     } catch (err) {
       Alert.alert('Error', err.message);
     } finally {
@@ -137,6 +149,90 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
     }
   };
 
+  const openEditDetails = () => {
+    const l = detail?.lead;
+    if (!l) return;
+    setEdLoanType(l.loanType || '');
+    setEdLoanAmount(l.loanAmount ? String(l.loanAmount) : '');
+    setEdCity(l.city || '');
+    setEdEmpType(l.employmentType || '');
+    setEdCompany(l.companyName || '');
+    setEdAltPhone(l.alternateMobile || '');
+    setEditOpen(true);
+  };
+
+  const saveEditDetails = async () => {
+    setSavingText('Updating loan details…');
+    try {
+      await staffApi.updateLeadDetails(token, leadId, {
+        loanType: edLoanType,
+        loanAmount: edLoanAmount,
+        city: edCity,
+        employmentType: edEmpType,
+        companyName: edCompany,
+        alternateMobile: edAltPhone,
+      });
+      setEditOpen(false);
+      toast.show('Lead details updated', 'success');
+      await load();
+    } catch (err) {
+      Alert.alert('Update Error', err.message);
+    } finally {
+      setSavingText('');
+    }
+  };
+
+  const cycleDocStatus = async (doc) => {
+    const nextMap = { pending: 'received', received: 'verified', verified: 'pending' };
+    const nextStatus = nextMap[doc.docStatus] || 'received';
+    setDocuments((prev) => prev.map((d) => (d.docKey === doc.docKey ? { ...d, docStatus: nextStatus } : d)));
+    try {
+      await staffApi.updateLeadDocument(token, leadId, {
+        docKey: doc.docKey,
+        docLabel: doc.docLabel,
+        docStatus: nextStatus,
+      });
+    } catch (err) {
+      Alert.alert('Document Error', err.message);
+      load();
+    }
+  };
+
+  const requestPendingDocsOnWa = async () => {
+    const pending = documents.filter((d) => d.docStatus === 'pending');
+    if (pending.length === 0) {
+      toast.show('All checklist documents received!', 'success');
+      return;
+    }
+    const lead = detail?.lead;
+    const msg = [
+      `Hello ${lead?.fullName || 'Customer'},`,
+      '',
+      `To process your ${lead?.loanType || 'Loan'} application with Loan Solutions, kindly share the following pending documents:`,
+      ...pending.map((d, i) => `${i + 1}. ${d.docLabel}`),
+      '',
+      'You can reply directly here on WhatsApp. Thank you!',
+    ].join('\n');
+    try {
+      const res = await staffApi.logWhatsAppActivity(token, { leadId, message: msg });
+      toast.show('Pending docs reminder logged', 'success');
+      await Linking.openURL(res.waUrl);
+      load();
+    } catch (err) {
+      Alert.alert('WhatsApp Error', err.message);
+    }
+  };
+
+  const applyFollowUpPreset = (daysOffset, timeStr) => {
+    const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    ist.setUTCDate(ist.getUTCDate() + daysOffset);
+    const yyyy = ist.getUTCFullYear();
+    const mm = String(ist.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(ist.getUTCDate()).padStart(2, '0');
+    setFuDate(`${yyyy}-${mm}-${dd}`);
+    setFuTime(timeStr);
+  };
+
   const openWa = async () => {
     setWaOpen(true);
     setSelectedTpl(null);
@@ -203,12 +299,45 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
             <Ionicons name="logo-whatsapp" size={14} color={colors.white} />
             <Text style={[staffStyles.actionTxt, { color: colors.white }]}>WhatsApp</Text>
           </TouchableOpacity>
+          <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#EEF2FF' }]} onPress={openEditDetails}>
+            <Ionicons name="create-outline" size={14} color="#4338CA" />
+            <Text style={[staffStyles.actionTxt, { color: '#4338CA' }]}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: '#ECFDF5' }]} onPress={() => navigation.navigate('AdminLoanTools', { lead })}>
+            <Ionicons name="calculator" size={14} color="#065F46" />
+            <Text style={[staffStyles.actionTxt, { color: '#065F46' }]}>EMI</Text>
+          </TouchableOpacity>
           {isSuperAdmin && (
             <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint }]} onPress={() => navigation.navigate('SAIndividualAssign', { lead })}>
               <Text style={[staffStyles.actionTxt, { color: colors.bluePrimary }]}>Reassign</Text>
             </TouchableOpacity>
           )}
         </View>
+      </SectionCard>
+
+      <SectionCard title="Document Checklist" subtitle="Tap any document to cycle: Pending → Received → Verified">
+        {documents.map((doc) => {
+          const badge = doc.docStatus === 'verified'
+            ? { bg: '#DCFCE7', fg: '#166534', label: 'VERIFIED' }
+            : doc.docStatus === 'received'
+              ? { bg: '#DBEAFE', fg: '#1D4ED8', label: 'RECEIVED' }
+              : { bg: '#FEF3C7', fg: '#B45309', label: 'PENDING' };
+          return (
+            <TouchableOpacity key={doc.docKey} style={styles.docRow} onPress={() => cycleDocStatus(doc)}>
+              <Text style={styles.docLabel}>{doc.docLabel}</Text>
+              <View style={[styles.docPill, { backgroundColor: badge.bg }]}>
+                <Text style={[styles.docPillTxt, { color: badge.fg }]}>{badge.label}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+        <GradientButton
+          title="Request Pending Docs on WhatsApp"
+          onPress={requestPendingDocsOnWa}
+          leftIcon={<Ionicons name="logo-whatsapp" size={16} color={colors.white} />}
+          height={42}
+          style={{ marginTop: 10 }}
+        />
       </SectionCard>
 
       <SectionCard title="Update Lead Status">
@@ -224,6 +353,11 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
       </SectionCard>
 
       <SectionCard title="Schedule Follow-Up">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
+          <TouchableOpacity style={staffStyles.chip} onPress={() => applyFollowUpPreset(0, '17:00')}><Text style={staffStyles.chipText}>Today 5 PM</Text></TouchableOpacity>
+          <TouchableOpacity style={staffStyles.chip} onPress={() => applyFollowUpPreset(1, '11:00')}><Text style={staffStyles.chipText}>Tomorrow 11 AM</Text></TouchableOpacity>
+          <TouchableOpacity style={staffStyles.chip} onPress={() => applyFollowUpPreset(3, '11:00')}><Text style={staffStyles.chipText}>In 3 Days</Text></TouchableOpacity>
+        </ScrollView>
         <View style={staffStyles.row}>
           <TextInput style={[staffStyles.input, { flex: 1.3 }]} value={fuDate} onChangeText={setFuDate} placeholder="YYYY-MM-DD" />
           <TextInput style={[staffStyles.input, { flex: 0.7 }]} value={fuTime} onChangeText={setFuTime} placeholder="11:00" />
@@ -317,6 +451,35 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
           </View>
         </View>
       </Modal>
+      <Modal visible={editOpen} transparent animationType="slide" onRequestClose={() => setEditOpen(false)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Edit Lead Requirements</Text>
+              <TouchableOpacity onPress={() => setEditOpen(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={staffStyles.label}>Loan Type</Text>
+            <TextInput style={staffStyles.input} value={edLoanType} onChangeText={setEdLoanType} placeholder="Home Loan / Business Loan…" />
+            <Text style={staffStyles.label}>Loan Amount (₹)</Text>
+            <TextInput style={staffStyles.input} keyboardType="numeric" value={edLoanAmount} onChangeText={setEdLoanAmount} placeholder="1500000" />
+            <View style={staffStyles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={staffStyles.label}>City</Text>
+                <TextInput style={staffStyles.input} value={edCity} onChangeText={setEdCity} placeholder="City" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={staffStyles.label}>Employment Type</Text>
+                <TextInput style={staffStyles.input} value={edEmpType} onChangeText={setEdEmpType} placeholder="Salaried / Business" />
+              </View>
+            </View>
+            <Text style={staffStyles.label}>Company Name</Text>
+            <TextInput style={staffStyles.input} value={edCompany} onChangeText={setEdCompany} placeholder="Company" />
+            <Text style={staffStyles.label}>Alternate Mobile</Text>
+            <TextInput style={staffStyles.input} keyboardType="phone-pad" value={edAltPhone} onChangeText={setEdAltPhone} placeholder="10-digit alternate number" />
+            <GradientButton title="Save Details" onPress={saveEditDetails} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
       <LoadingOverlay visible={Boolean(savingText)} text={savingText || 'Updating…'} />
     </ScreenShell>
   );
@@ -341,5 +504,9 @@ const styles = StyleSheet.create({
   },
   waBadgeTxt: { fontSize: 11.5, fontWeight: '800', color: '#065F46' },
   waSnap: { fontSize: 12, color: colors.textSecondary, marginTop: 4, backgroundColor: '#F8FAFC', padding: 8, borderRadius: radii.sm },
+  docRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  docLabel: { fontSize: 12.5, fontWeight: '700', color: colors.navy, flex: 1, paddingRight: 8 },
+  docPill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+  docPillTxt: { fontSize: 10, fontWeight: '800' },
 });
 

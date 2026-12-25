@@ -16,6 +16,7 @@ export default function AdminDashboardScreen({ navigation }) {
   const [stats, setStats] = useState(null);
   const [followUps, setFollowUps] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -30,6 +31,7 @@ export default function AdminDashboardScreen({ navigation }) {
       setStats(an.stats || {});
       setFollowUps(fu.followUps || []);
       setNotifications(nt.notifications || []);
+      setUnreadCount(Number(nt.unreadCount || 0));
     } catch (err) {
       Alert.alert('Error', err.message);
     } finally {
@@ -46,9 +48,19 @@ export default function AdminDashboardScreen({ navigation }) {
     <ScreenShell hasTabBar>
       <BrandHeader
         rightSlot={
-          <TouchableOpacity style={styles.refBtn} onPress={load}>
-            <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
-          </TouchableOpacity>
+          <View style={staffStyles.row}>
+            <TouchableOpacity style={styles.refBtn} onPress={() => navigation.navigate('AdminNotifications')}>
+              <Ionicons name="notifications-outline" size={18} color={colors.bluePrimary} />
+              {unreadCount > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeTxt}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.refBtn} onPress={load}>
+              <Ionicons name="refresh" size={18} color={colors.bluePrimary} />
+            </TouchableOpacity>
+          </View>
         }
       />
 
@@ -76,21 +88,21 @@ export default function AdminDashboardScreen({ navigation }) {
           </View>
 
           <View style={styles.quickRow}>
+            <TouchableOpacity style={[styles.qBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]} onPress={() => navigation.navigate('AdminCallQueue')}>
+              <Ionicons name="flash" size={18} color={colors.bluePrimary} />
+              <Text style={styles.qTxt}>Call Queue</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.qBtn} onPress={() => setCreateOpen(true)}>
               <Ionicons name="add-circle" size={18} color={colors.tealPrimary} />
               <Text style={styles.qTxt}>Add Lead</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.qBtn} onPress={() => navigation.navigate('AdminLeadsTab')}>
-              <Ionicons name="call" size={18} color={colors.bluePrimary} />
-              <Text style={styles.qTxt}>My Leads</Text>
+            <TouchableOpacity style={styles.qBtn} onPress={() => navigation.navigate('AdminLoanTools')}>
+              <Ionicons name="calculator" size={18} color="#0F766E" />
+              <Text style={styles.qTxt}>EMI Tools</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.qBtn} onPress={() => navigation.navigate('AdminCallHistory')}>
               <Ionicons name="time" size={18} color="#6D28D9" />
-              <Text style={styles.qTxt}>Call History</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.qBtn} onPress={() => navigation.navigate('AdminFollowUpsTab')}>
-              <Ionicons name="calendar" size={18} color="#EA580C" />
-              <Text style={styles.qTxt}>Follow-ups</Text>
+              <Text style={styles.qTxt}>Calls</Text>
             </TouchableOpacity>
           </View>
 
@@ -129,6 +141,8 @@ export default function AdminDashboardScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   refBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.borderLight },
+  bellBadge: { position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+  bellBadgeTxt: { color: '#FFFFFF', fontSize: 9, fontWeight: '900' },
   hero: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EAF3FF', borderRadius: radii.xl, padding: 14, borderWidth: 1, borderColor: colors.borderLight, marginTop: 4 },
   eyebrow: { fontSize: 10, fontWeight: '800', color: colors.tealPrimary, letterSpacing: 0.7 },
   title: { fontSize: 20, fontWeight: '900', color: colors.navy, marginTop: 1 },

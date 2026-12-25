@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Modal, Alert, StyleSheet } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -128,11 +129,18 @@ export function AdminPerformanceScreen() {
   const { token } = useStaffAuth();
   const [stats, setStats] = useState(null);
 
-  useEffect(() => {
+  const loadPerf = useCallback(() => {
     staffApi.getAdminAnalytics(token).then((r) => setStats(r.stats || {})).catch(() => {});
   }, [token]);
 
+  useEffect(() => { loadPerf(); }, [loadPerf]);
+  useFocusEffect(useCallback(() => { loadPerf(); }, [loadPerf]));
+
   const s = stats || {};
+  const target = s.dailyCallTarget || 50;
+  const todayCalls = s.callsInitiatedToday || 0;
+  const targetPct = Math.min(100, Math.round((todayCalls / Math.max(1, target)) * 100));
+  const funnel = s.funnel || { assigned: s.totalAssigned || 0, called: 0, interested: s.interestedLeads || 0, converted: s.convertedLeads || 0 };
   const bars = [
     { label: 'Assign', value: s.totalAssigned || 0, color: colors.navy },
     { label: 'Calls', value: s.totalCallsInitiated || 0, color: '#6D28D9' },
@@ -145,6 +153,38 @@ export function AdminPerformanceScreen() {
       <BrandHeader />
       <Text style={styles.title}>My Performance</Text>
       <Text style={staffStyles.disclaimer}>Personal metrics only. Call initiation counts reflect dialler launches only.</Text>
+
+      <SectionCard
+        title={`Daily Call Goal: ${todayCalls} / ${target} (${targetPct}%)`}
+        subtitle={`Active calling days (last 14d): ${s.activeDays14d || 0} day(s)`}
+      >
+        <View style={styles.progTrack}>
+          <View style={[styles.progFill, { width: `${targetPct}%` }]} />
+        </View>
+      </SectionCard>
+
+      <SectionCard title="Personal Conversion Funnel">
+        {[
+          { label: 'Assigned Leads', val: funnel.assigned, color: colors.navy },
+          { label: 'Leads Called', val: funnel.called, color: '#6D28D9' },
+          { label: 'Interested', val: funnel.interested, color: '#0E7490' },
+          { label: 'Converted', val: funnel.converted, color: '#16A34A' },
+        ].map((step) => {
+          const pct = funnel.assigned > 0 ? Math.round((step.val / funnel.assigned) * 100) : 0;
+          return (
+            <View key={step.label} style={{ marginTop: 8 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={styles.sub}>{step.label}</Text>
+                <Text style={[styles.sub, { fontWeight: '800', color: colors.navy }]}>{step.val} ({pct}%)</Text>
+              </View>
+              <View style={styles.progTrack}>
+                <View style={[styles.progFill, { width: `${Math.min(100, pct)}%`, backgroundColor: step.color }]} />
+              </View>
+            </View>
+          );
+        })}
+      </SectionCard>
+
       <SectionCard title={`Conversion Rate: ${s.conversionRate || 0}%`}>
         <SimpleBarChart data={bars} />
       </SectionCard>
@@ -275,6 +315,8 @@ const styles = StyleSheet.create({
   name: { fontSize: 14.5, fontWeight: '800', color: colors.navy },
   sub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   line: { fontSize: 13, fontWeight: '700', color: colors.navy, paddingVertical: 4 },
+  progTrack: { height: 8, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginTop: 6 },
+  progFill: { height: '100%', backgroundColor: colors.bluePrimary, borderRadius: 999 },
   logoutRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.dangerTint, borderRadius: radii.md, padding: 13, borderWidth: 1, borderColor: colors.dangerBorder, marginTop: 14 },
 });
 
