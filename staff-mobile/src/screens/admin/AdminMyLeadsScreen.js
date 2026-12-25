@@ -14,7 +14,7 @@ import { staffApi } from '../../services/staffApi';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
-const STATUS_FILTERS = ['all', 'hearted', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const STATUS_FILTERS = ['all', 'callbacks', 'hearted', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
 const CALL_OUTCOMES = [
   'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
   'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
@@ -49,7 +49,8 @@ export default function AdminMyLeadsScreen({ navigation }) {
     setLoading(true);
     try {
       const params = { page, limit: 50, search: search.trim() };
-      if (filter === 'hearted') params.hearted = 'true';
+      if (filter === 'callbacks') params.callback = 'true';
+      else if (filter === 'hearted') params.hearted = 'true';
       else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
@@ -261,6 +262,14 @@ export default function AdminMyLeadsScreen({ navigation }) {
               <Text style={styles.meta}>+91 {lead.phone} · {lead.city || '—'}</Text>
               <Text style={styles.meta}>{lead.loanType} · {formatINR(lead.loanAmount)}</Text>
               {lead.nextFollowUpAt && <Text style={styles.fu}>Follow-up: {formatIST(lead.nextFollowUpAt)}</Text>}
+              {(lead.callbackRequested || lead.isDirectCustomerEnquiry) && (
+                <View style={styles.cbBadge}>
+                  <Ionicons name="phone-portrait" size={12} color="#9F1239" />
+                  <Text style={styles.cbBadgeTxt}>
+                    {lead.callbackRequested ? `Callback: ${lead.callbackSlot || 'Requested'}` : 'Direct Customer Enquiry'}
+                  </Text>
+                </View>
+              )}
               {lead.whatsappSentCount > 0 && (
                 <View style={styles.waBadge}>
                   <Ionicons name="checkmark-circle" size={13} color="#065F46" />
@@ -400,5 +409,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#D1FAE5',
   },
   waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 230 },
+  cbBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#FFE4E6' },
+  cbBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#9F1239' },
 });
 

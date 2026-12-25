@@ -16,6 +16,7 @@ export function SAMoreMenuScreen({ navigation }) {
   const { token, user, logout } = useStaffAuth();
   const items = [
     { key: 'SAAdmins', icon: 'people', title: 'Admin Management', sub: 'Create, edit, reset password & deactivate' },
+    { key: 'SAUsersDirectory', icon: 'people-circle', title: 'Users Directory', sub: 'View all Customers, Admins & Super Admins' },
     { key: 'SAExcelImport', icon: 'cloud-upload', title: 'Excel / CSV Import', sub: 'Upload, map columns, dedup & history' },
     { key: 'SACallAudit', icon: 'call', title: 'Call Audit Logs', sub: 'Internal server UTC/IST timestamps & CSV' },
     { key: 'SADocuments', icon: 'document-attach', title: 'Document Verification', sub: 'Verify KYC & income docs marked Received by Admins' },

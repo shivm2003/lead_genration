@@ -143,6 +143,8 @@ export const staffApi = {
     request('/superadmin/notifications/broadcast', { method: 'POST', token, body: payload }),
   getSuperAdminDocuments: (token, params = {}) =>
     request(`/superadmin/documents${buildQuery(params)}`, { token }),
+  getSuperAdminUsers: (token, params = {}) =>
+    request(`/superadmin/users${buildQuery(params)}`, { token }),
 
   // Follow-ups
   getFollowUps: (token, params = {}) => request(`/followups${buildQuery(params)}`, { token }),

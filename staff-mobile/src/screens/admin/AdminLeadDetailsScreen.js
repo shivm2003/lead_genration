@@ -306,6 +306,17 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
         {lead.email ? <Text style={styles.meta}>Email: {lead.email}</Text> : null}
         {lead.companyName ? <Text style={styles.meta}>Company: {lead.companyName} ({lead.employmentType || '—'})</Text> : null}
         {lead.remarks ? <Text style={styles.rem}>Remark: {lead.remarks}</Text> : null}
+        {(lead.callbackRequested || lead.isDirectCustomerEnquiry) && (
+          <View style={styles.cbBanner}>
+            <Ionicons name="phone-portrait" size={15} color="#9F1239" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cbTitle}>
+                {lead.callbackRequested ? `Customer Callback Requested (${lead.callbackSlot || 'Anytime'})` : 'Direct Customer App Enquiry'}
+              </Text>
+              {lead.callbackNote ? <Text style={styles.cbNote}>Note: {lead.callbackNote}</Text> : null}
+            </View>
+          </View>
+        )}
         {lead.whatsappSentCount > 0 && (
           <View style={styles.waBadge}>
             <Ionicons name="checkmark-circle" size={14} color="#065F46" />
@@ -533,5 +544,8 @@ const styles = StyleSheet.create({
   docLabel: { fontSize: 12.5, fontWeight: '700', color: colors.navy, flex: 1, paddingRight: 8 },
   docPill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   docPillTxt: { fontSize: 10, fontWeight: '800' },
+  cbBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, padding: 10, borderRadius: radii.md, backgroundColor: '#FFE4E6', borderWidth: 1, borderColor: '#FECDD3' },
+  cbTitle: { fontSize: 12, fontWeight: '800', color: '#9F1239' },
+  cbNote: { fontSize: 11.5, color: '#881337', marginTop: 2 },
 });
 

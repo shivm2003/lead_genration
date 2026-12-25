@@ -18,6 +18,7 @@ import SAIndividualAssignScreen from '../screens/superadmin/SAIndividualAssignSc
 import SAReassignScreen from '../screens/superadmin/SAReassignScreen';
 import SACallAuditScreen from '../screens/superadmin/SACallAuditScreen';
 import SADocumentsScreen from '../screens/superadmin/SADocumentsScreen';
+import SAUsersDirectoryScreen from '../screens/superadmin/SAUsersDirectoryScreen';
 import SAWhatsAppActivityScreen from '../screens/superadmin/SAWhatsAppActivityScreen';
 import SAWhatsAppTemplatesScreen from '../screens/superadmin/SAWhatsAppTemplatesScreen';
 import {
@@ -132,6 +133,7 @@ export default function StaffRootNavigator() {
           <Stack.Screen name="SAReassign" component={SAReassignScreen} />
           <Stack.Screen name="SACallAudit" component={SACallAuditScreen} />
           <Stack.Screen name="SADocuments" component={SADocumentsScreen} />
+          <Stack.Screen name="SAUsersDirectory" component={SAUsersDirectoryScreen} />
           <Stack.Screen name="SAWhatsAppActivity" component={SAWhatsAppActivityScreen} />
           <Stack.Screen name="SAWhatsAppTemplates" component={SAWhatsAppTemplatesScreen} />
           <Stack.Screen name="SAAutoAssignSettings" component={SAAutoAssignSettingsScreen} />

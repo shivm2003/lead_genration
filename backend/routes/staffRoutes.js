@@ -173,6 +173,12 @@ function sanitizeLeadForStaff(row, isSuperAdmin) {
     isHearted: Boolean(row.is_hearted),
     heartedAt: row.hearted_at || null,
     heartedBy: row.hearted_by || null,
+    customerLeadId: row.customer_lead_id || null,
+    isDirectCustomerEnquiry: Boolean(row.is_direct_customer_enquiry),
+    callbackRequested: Boolean(row.callback_requested),
+    callbackSlot: row.callback_slot || null,
+    callbackNote: row.callback_note || null,
+    callbackRequestedAt: row.callback_requested_at || null,
     assignedAdminId: row.assigned_admin_id || null,
     assignedAdminName: row.assigned_admin_name || null,
     assignedAt: row.assigned_at || null,
@@ -1579,6 +1585,12 @@ function createStaffRouter(pool) {
       }
       if (String(req.query.hearted || '').toLowerCase() === 'true') {
         conditions.push('c.is_hearted = TRUE');
+      }
+      if (String(req.query.callback || '').toLowerCase() === 'true') {
+        conditions.push('c.callback_requested = TRUE');
+      }
+      if (String(req.query.directEnquiry || '').toLowerCase() === 'true') {
+        conditions.push('c.is_direct_customer_enquiry = TRUE');
       }
       const search = String(req.query.search || '').trim();
       if (search) {

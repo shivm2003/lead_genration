@@ -784,7 +784,7 @@ function createStaffOpsRouter(pool) {
   router.get('/analytics/superadmin', auth, requireSuperAdmin, async (req, res) => {
     try {
       const range = getDateRangeFilter(req.query);
-      const [kpiRes, statusRes, adminCompRes, callsDailyRes, allocDailyRes, convTrendRes, fuCompRes, ageingRes, cfgRes] = await Promise.all([
+      const [kpiRes, statusRes, adminCompRes, callsDailyRes, allocDailyRes, convTrendRes, fuCompRes, ageingRes, cfgRes, cbListRes] = await Promise.all([
         pool.query(`
           SELECT
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE) AS total_leads,
@@ -795,6 +795,11 @@ function createStaffOpsRouter(pool) {
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND LOWER(status) IN ('converted','lead')) AS converted_leads,
             (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = TRUE) AS active_admins,
             (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = FALSE) AS inactive_admins,
+            (SELECT COUNT(*)::int FROM loan_solutions_users) AS total_users,
+            (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'user') AS customer_users,
+            (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin') AS admin_users,
+            (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role IN ('super_admin', 'admin')) AS superadmin_users,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE AND (callback_requested = TRUE OR is_direct_customer_enquiry = TRUE)) AS customer_callbacks_count,
             (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
             (SELECT COUNT(*)::int FROM loan_solutions_whatsapp_logs WHERE (launched_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS wa_shares_today,
             (SELECT COUNT(DISTINCT lead_id)::int FROM loan_solutions_lead_documents WHERE doc_status = 'received') AS docs_awaiting_verification,
@@ -851,7 +856,18 @@ function createStaffOpsRouter(pool) {
           FROM loan_solutions_calling_data
           WHERE is_archived = FALSE AND LOWER(status) NOT IN ('converted','lead','rejected','invalid');
         `),
-        pool.query(`SELECT daily_call_target FROM loan_solutions_assignment_settings WHERE id = 1;`)
+        pool.query(`SELECT daily_call_target FROM loan_solutions_assignment_settings WHERE id = 1;`),
+        pool.query(`
+          SELECT c.id, c.full_name, c.phone, c.loan_type, c.loan_amount, c.status,
+                 c.customer_lead_id, c.is_direct_customer_enquiry, c.callback_requested,
+                 c.callback_slot, c.callback_note, c.callback_requested_at,
+                 c.assigned_admin_id, u.full_name AS assigned_admin_name
+          FROM loan_solutions_calling_data c
+          LEFT JOIN loan_solutions_users u ON u.id = c.assigned_admin_id
+          WHERE c.is_archived = FALSE AND (c.callback_requested = TRUE OR c.is_direct_customer_enquiry = TRUE)
+          ORDER BY c.callback_requested DESC, c.callback_requested_at DESC NULLS LAST, c.updated_at DESC
+          LIMIT 15;
+        `)
       ]);
 
       const k = kpiRes.rows[0] || {};
@@ -861,6 +877,30 @@ function createStaffOpsRouter(pool) {
       res.json({
         range,
         note: 'Call initiation counts reflect dialler launches only, not verified connected conversations.',
+        userCounts: {
+          totalUsers: k.total_users ?? 0,
+          customerUsers: k.customer_users ?? 0,
+          adminUsers: k.admin_users ?? 0,
+          superAdminUsers: k.superadmin_users ?? 0,
+          activeAdmins: k.active_admins ?? 0,
+          inactiveAdmins: k.inactive_admins ?? 0
+        },
+        customerCallbacks: cbListRes.rows.map((row) => ({
+          id: row.id,
+          fullName: row.full_name,
+          phone: row.phone,
+          loanType: row.loan_type,
+          loanAmount: row.loan_amount !== null ? Number(row.loan_amount) : null,
+          status: row.status,
+          customerLeadId: row.customer_lead_id || null,
+          isDirectCustomerEnquiry: Boolean(row.is_direct_customer_enquiry),
+          callbackRequested: Boolean(row.callback_requested),
+          callbackSlot: row.callback_slot || null,
+          callbackNote: row.callback_note || null,
+          callbackRequestedAt: row.callback_requested_at || null,
+          assignedAdminId: row.assigned_admin_id || null,
+          assignedAdminName: row.assigned_admin_name || null
+        })),
         kpis: {
           totalLeads: k.total_leads ?? 0,
           newLeads: k.new_leads ?? 0,
@@ -868,6 +908,7 @@ function createStaffOpsRouter(pool) {
           unassignedLeads: k.unassigned_leads ?? 0,
           activeAdmins: k.active_admins ?? 0,
           inactiveAdmins: k.inactive_admins ?? 0,
+          customerCallbacksCount: k.customer_callbacks_count ?? 0,
           callsInitiatedToday: k.calls_today ?? 0,
           waSharesToday: k.wa_shares_today ?? 0,
           docsAwaitingVerification: k.docs_awaiting_verification ?? 0,
@@ -1113,6 +1154,76 @@ function createStaffOpsRouter(pool) {
     } catch (err) {
       console.error('[SuperAdmin] Broadcast alert error:', err.message);
       res.status(500).json({ error: 'Failed to send alert.' });
+    }
+  });
+
+  router.get('/superadmin/users', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const roleFilter = String(req.query.role || 'all').trim().toLowerCase();
+      const search = String(req.query.search || '').trim();
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 50));
+
+      const conds = [];
+      const params = [];
+      if (roleFilter === 'user') {
+        conds.push(`u.role = 'user'`);
+      } else if (roleFilter === 'staff_admin') {
+        conds.push(`u.role = 'staff_admin'`);
+      } else if (roleFilter === 'super_admin') {
+        conds.push(`u.role IN ('super_admin', 'admin')`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conds.push(`(u.full_name ILIKE $${params.length} OR u.phone ILIKE $${params.length} OR u.email ILIKE $${params.length} OR COALESCE(u.employee_id,'') ILIKE $${params.length})`);
+      }
+      const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+
+      const [cntRes, sumRes] = await Promise.all([
+        pool.query(`SELECT COUNT(*)::int AS total FROM loan_solutions_users u ${where};`, params),
+        pool.query(`
+          SELECT
+            COUNT(*)::int AS total_users,
+            COUNT(*) FILTER (WHERE role = 'user')::int AS customer_users,
+            COUNT(*) FILTER (WHERE role = 'staff_admin')::int AS admin_users,
+            COUNT(*) FILTER (WHERE role IN ('super_admin', 'admin'))::int AS superadmin_users
+          FROM loan_solutions_users;
+        `)
+      ]);
+
+      const total = cntRes.rows[0]?.total ?? 0;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const offset = (safePage - 1) * pageSize;
+
+      const listRes = await pool.query(
+        `
+          SELECT u.id, u.full_name, u.phone, u.email, u.role, u.active_role,
+                 u.employee_id, u.is_active, u.created_at, u.last_login_at, u.last_active_at,
+                 (SELECT COUNT(*)::int FROM leads l WHERE l.user_id = u.id) AS applications_count,
+                 (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE) AS assigned_leads_count
+          FROM loan_solutions_users u
+          ${where}
+          ORDER BY u.created_at DESC, u.id DESC
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2};
+        `,
+        [...params, pageSize, offset]
+      );
+
+      const s = sumRes.rows[0] || {};
+      res.json({
+        summary: {
+          totalUsers: s.total_users ?? 0,
+          customerUsers: s.customer_users ?? 0,
+          adminUsers: s.admin_users ?? 0,
+          superAdminUsers: s.superadmin_users ?? 0
+        },
+        users: listRes.rows,
+        pagination: { page: safePage, pageSize, total, totalPages }
+      });
+    } catch (err) {
+      console.error('[SuperAdmin] Users directory error:', err.message);
+      res.status(500).json({ error: 'Failed to load users directory.' });
     }
   });
 

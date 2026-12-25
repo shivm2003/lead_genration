@@ -74,6 +74,8 @@ export default function SADashboardScreen({ navigation }) {
   );
 
   const k = data?.kpis || {};
+  const userCounts = data?.userCounts || { totalUsers: 0, customerUsers: 0, adminUsers: 0, superAdminUsers: 0 };
+  const customerCallbacks = data?.customerCallbacks || [];
   const funnel = data?.funnel || { assigned: 0, called: 0, interested: 0, converted: 0 };
   const dailyTarget = k.dailyCallTarget || 50;
 
@@ -182,12 +184,70 @@ export default function SADashboardScreen({ navigation }) {
             <KpiCard label="Active Admins" value={k.activeAdmins} icon="people" accent="#16A34A" onPress={() => navigation.navigate('SAMonitorTab')} />
             <KpiCard label="Inactive Admins" value={k.inactiveAdmins} icon="person-remove" accent="#DC2626" />
             <KpiCard label="Calls Initiated Today" value={k.callsInitiatedToday} icon="call" accent="#6D28D9" onPress={() => navigation.navigate('SACallAudit')} />
+            <KpiCard label="Customer Callbacks" value={k.customerCallbacksCount} icon="phone-portrait" accent="#E11D48" onPress={() => navigation.navigate('SALeadsTab')} />
             <KpiCard label="WA Shares Today" value={k.waSharesToday} icon="logo-whatsapp" accent="#12B76A" onPress={() => navigation.navigate('SAWhatsAppActivity')} />
             <KpiCard label="Docs to Verify" value={k.docsAwaitingVerification} icon="document-attach" accent="#0284C7" onPress={() => navigation.navigate('SADocuments')} />
             <KpiCard label="Follow-ups Due Today" value={k.followUpsDueToday} icon="alarm" accent="#EA580C" onPress={() => navigation.navigate('SAFollowUps')} />
             <KpiCard label="Interested Leads" value={k.interestedLeads} icon="thumbs-up" accent="#0E7490" />
             <KpiCard label="Converted Leads" value={k.convertedLeads} icon="trophy" accent="#15803D" />
           </View>
+
+          <SectionCard
+            title={`Users Overview (${userCounts.totalUsers})`}
+            subtitle="Tap any role to open Users Directory"
+            right={
+              <TouchableOpacity onPress={() => navigation.navigate('SAUsersDirectory')}>
+                <Text style={styles.linkTxt}>View All</Text>
+              </TouchableOpacity>
+            }
+          >
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity style={styles.userRoleBox} onPress={() => navigation.navigate('SAUsersDirectory', { initialRole: 'user' })}>
+                <Text style={[styles.userRoleNum, { color: '#166534' }]}>{userCounts.customerUsers}</Text>
+                <Text style={styles.userRoleLbl}>Customers</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.userRoleBox} onPress={() => navigation.navigate('SAUsersDirectory', { initialRole: 'staff_admin' })}>
+                <Text style={[styles.userRoleNum, { color: '#1D4ED8' }]}>{userCounts.adminUsers}</Text>
+                <Text style={styles.userRoleLbl}>Admins</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.userRoleBox} onPress={() => navigation.navigate('SAUsersDirectory', { initialRole: 'super_admin' })}>
+                <Text style={[styles.userRoleNum, { color: '#B45309' }]}>{userCounts.superAdminUsers}</Text>
+                <Text style={styles.userRoleLbl}>Super Admins</Text>
+              </TouchableOpacity>
+            </View>
+          </SectionCard>
+
+          <SectionCard
+            title={`Customer App Enquiries & Callbacks (${customerCallbacks.length})`}
+            subtitle="Direct enquiries & callback requests — tap to view or assign"
+          >
+            {customerCallbacks.length === 0 ? (
+              <Text style={styles.actMeta}>No customer app callback requests yet.</Text>
+            ) : (
+              customerCallbacks.slice(0, 6).map((cb) => (
+                <View key={cb.id} style={styles.actRow}>
+                  <TouchableOpacity style={{ flex: 1, paddingRight: 8 }} onPress={() => navigation.navigate('AdminLeadDetails', { leadId: cb.id })}>
+                    <Text style={styles.actName}>#{cb.id} · {cb.fullName} (+91 {cb.phone})</Text>
+                    <Text style={styles.actMeta}>
+                      {cb.loanType} · {cb.callbackRequested ? `Callback: ${cb.callbackSlot || 'Anytime'}` : 'Direct App Enquiry'}
+                    </Text>
+                    <Text style={styles.actMeta}>
+                      Assigned: <Text style={{ fontWeight: '800', color: colors.navy }}>{cb.assignedAdminName || 'Unassigned'}</Text>
+                      {cb.callbackNote ? ` · "${cb.callbackNote}"` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ backgroundColor: colors.blueTint, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radii.sm }}
+                    onPress={() => navigation.navigate('SAIndividualAssign', { lead: cb })}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: colors.bluePrimary }}>
+                      {cb.assignedAdminId ? 'Reassign' : 'Assign'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+            )}
+          </SectionCard>
 
           <SectionCard title="Team Conversion Funnel" subtitle={`Daily Call Target: ${dailyTarget} calls / admin`}>
             {[
@@ -360,5 +420,8 @@ const styles = StyleSheet.create({
   quickTxt: { fontSize: 12.5, fontWeight: '800', color: colors.navy },
   progTrack: { height: 7, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginTop: 4 },
   progFill: { height: '100%', backgroundColor: colors.bluePrimary, borderRadius: 999 },
+  userRoleBox: { flex: 1, backgroundColor: '#F8FAFC', borderRadius: radii.md, padding: 10, alignItems: 'center', borderWidth: 1, borderColor: colors.borderLight },
+  userRoleNum: { fontSize: 20, fontWeight: '900' },
+  userRoleLbl: { fontSize: 11, fontWeight: '700', color: colors.textSecondary, marginTop: 2 },
 });
 

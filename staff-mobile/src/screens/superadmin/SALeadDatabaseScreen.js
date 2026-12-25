@@ -15,6 +15,7 @@ import { radii } from '../../theme/spacing';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
+  { key: 'callback', label: 'Callbacks', isCb: true },
   { key: 'hearted', label: 'Hearted', isHeart: true },
   { key: 'wa_sent', label: 'WA Sent', isWa: true },
   { key: 'wa_not_sent', label: 'WA Not Sent', isWa: true },
@@ -73,6 +74,7 @@ export default function SALeadDatabaseScreen({ navigation }) {
     try {
       const params = { page, limit: 50, search: search.trim() };
       if (filter === 'hearted') params.hearted = 'true';
+      else if (filter === 'callback') params.callback = 'true';
       else if (filter === 'assigned' || filter === 'unassigned') params.assigned = filter;
       else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
@@ -190,6 +192,14 @@ export default function SALeadDatabaseScreen({ navigation }) {
                     <Text style={styles.meta}>+91 {lead.phone} · {lead.city || '—'}</Text>
                     <Text style={styles.meta}>{lead.loanType} · {formatINR(lead.loanAmount)}</Text>
                     <Text style={styles.meta}>Admin: {lead.assignedAdminName || 'Unassigned'} · Follow-up: {formatIST(lead.nextFollowUpAt)}</Text>
+                    {(lead.callbackRequested || lead.isDirectCustomerEnquiry) && (
+                      <View style={styles.cbBadge}>
+                        <Ionicons name="phone-portrait" size={12} color="#9F1239" />
+                        <Text style={styles.cbBadgeTxt}>
+                          {lead.callbackRequested ? `Callback: ${lead.callbackSlot || 'Requested'}` : 'Direct Customer App Enquiry'}
+                        </Text>
+                      </View>
+                    )}
                     {lead.whatsappSentCount > 0 && (
                       <View style={styles.waBadge}>
                         <Ionicons name="checkmark-circle" size={13} color="#065F46" />
@@ -291,5 +301,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#D1FAE5',
   },
   waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 240 },
+  cbBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#FFE4E6' },
+  cbBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#9F1239' },
 });
 

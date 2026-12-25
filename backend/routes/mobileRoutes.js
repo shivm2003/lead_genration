@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
+const { emitStaffEvent } = require('../services/staffAuth');
 const {
   normalizeMobilePhone,
   isValidEmail,
@@ -612,6 +613,28 @@ function createMobileRouter(pool) {
         ]
       );
 
+      const exCall = await client.query(
+        `SELECT id FROM loan_solutions_calling_data WHERE customer_lead_id = $1 OR (RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $2 AND is_archived = FALSE) ORDER BY updated_at DESC LIMIT 1;`,
+        [savedLead.id, phone]
+      );
+      if (exCall.rowCount > 0) {
+        await client.query(
+          `UPDATE loan_solutions_calling_data SET customer_lead_id = COALESCE(customer_lead_id, $2), is_direct_customer_enquiry = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+          [exCall.rows[0].id, savedLead.id]
+        );
+      } else {
+        await client.query(
+          `
+            INSERT INTO loan_solutions_calling_data (
+              full_name, phone, email, city, loan_type, loan_amount, employment_type,
+              source, status, customer_lead_id, is_direct_customer_enquiry
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'customer_app', 'new', $8, TRUE);
+          `,
+          [fullName, phone, email || null, String(b.city ?? '').trim().slice(0, 100) || null, loanType, loanAmount, employment || null, savedLead.id]
+        );
+      }
+
       await client.query('COMMIT');
       invalidateStatsCache();
 
@@ -731,8 +754,8 @@ function createMobileRouter(pool) {
 
       const leadRes = await pool.query(
         isNumeric
-          ? `SELECT l.id, l.full_name, l.purpose, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE l.id = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`
-          : `SELECT l.id, l.full_name, l.purpose, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE a.reference_no = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`,
+          ? `SELECT l.id, l.full_name, l.email, l.phone, l.loan_amount, l.purpose, l.address, l.employment, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE l.id = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`
+          : `SELECT l.id, l.full_name, l.email, l.phone, l.loan_amount, l.purpose, l.address, l.employment, a.reference_no FROM leads l LEFT JOIN loan_solutions_applications a ON a.lead_id = l.id WHERE a.reference_no = $1 AND (l.user_id = $2 OR RIGHT(REGEXP_REPLACE(l.phone, '[^0-9]', '', 'g'), 10) = $3) LIMIT 1;`,
         [isNumeric ? Number(rawId) : rawId, userId, userPhone]
       );
       if (leadRes.rowCount === 0) {
@@ -755,22 +778,68 @@ function createMobileRouter(pool) {
         ]
       );
 
-      // Notify assigned Staff Admin if this customer's phone exists in calling_data
+      // Sync callback into loan_solutions_calling_data so Super Admin can see & assign it
+      const normPhone = normalizeMobilePhone(lead.phone || userPhone);
       const staffMatch = await pool.query(
-        `SELECT id, assigned_admin_id FROM loan_solutions_calling_data WHERE RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $1 AND assigned_admin_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1;`,
-        [userPhone]
+        `SELECT id, assigned_admin_id FROM loan_solutions_calling_data WHERE customer_lead_id = $1 OR (RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $2 AND is_archived = FALSE) ORDER BY updated_at DESC LIMIT 1;`,
+        [lead.id, normPhone]
       );
+      let callingLeadId = null;
       if (staffMatch.rowCount > 0) {
+        callingLeadId = staffMatch.rows[0].id;
         await pool.query(
-          `INSERT INTO loan_solutions_staff_notifications (user_id, title, body, type, entity_id) VALUES ($1, $2, $3, 'callback', $4);`,
+          `
+            UPDATE loan_solutions_calling_data
+            SET customer_lead_id = COALESCE(customer_lead_id, $2),
+                is_direct_customer_enquiry = TRUE,
+                callback_requested = TRUE,
+                callback_slot = $3,
+                callback_note = CASE WHEN $4 <> '' THEN $4 ELSE callback_note END,
+                callback_requested_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1;
+          `,
+          [callingLeadId, lead.id, preferredSlot, note]
+        );
+        if (staffMatch.rows[0].assigned_admin_id) {
+          await pool.query(
+            `INSERT INTO loan_solutions_staff_notifications (user_id, title, body, type, entity_id) VALUES ($1, $2, $3, 'callback', $4);`,
+            [
+              staffMatch.rows[0].assigned_admin_id,
+              `Callback Requested: ${lead.full_name}`,
+              `Customer requested a callback (${preferredSlot})${note ? ` — ${note}` : ''}.`,
+              String(callingLeadId)
+            ]
+          );
+        }
+      } else {
+        const insCall = await pool.query(
+          `
+            INSERT INTO loan_solutions_calling_data (
+              full_name, phone, email, city, loan_type, loan_amount, employment_type,
+              source, status, customer_lead_id, is_direct_customer_enquiry,
+              callback_requested, callback_slot, callback_note, callback_requested_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'customer_app', 'new', $8, TRUE, TRUE, $9, $10, CURRENT_TIMESTAMP)
+            RETURNING id;
+          `,
           [
-            staffMatch.rows[0].assigned_admin_id,
-            `Callback Requested: ${lead.full_name}`,
-            `Customer requested a callback (${preferredSlot})${note ? ` — ${note}` : ''}.`,
-            String(staffMatch.rows[0].id)
+            lead.full_name || req.mobileUser.fullName || 'Customer',
+            normPhone,
+            lead.email || null,
+            lead.address || null,
+            lead.purpose || 'General',
+            lead.loan_amount || null,
+            lead.employment || null,
+            lead.id,
+            preferredSlot,
+            note || null
           ]
         );
+        callingLeadId = insCall.rows[0]?.id || null;
       }
+
+      emitStaffEvent('customer_callback', { callingLeadId, customerLeadId: lead.id, preferredSlot });
 
       res.status(201).json({ success: true, message: `Callback scheduled (${preferredSlot}).` });
     } catch (error) {
