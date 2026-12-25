@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
 import { SectionCard, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi, API_BASE_URL } from '../../services/staffApi';
@@ -227,6 +228,7 @@ export default function SAExcelImportScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+      <LoadingOverlay visible={busy} text="Processing Excel / CSV…" subtext="Validating & syncing leads with database" />
     </ScreenShell>
   );
 }

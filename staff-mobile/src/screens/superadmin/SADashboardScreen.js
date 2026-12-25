@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, Modal, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -60,6 +61,12 @@ export default function SADashboardScreen({ navigation }) {
     const timer = setInterval(load, 20000);
     return () => clearInterval(timer);
   }, [load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
   const k = data?.kpis || {};
   const statusBars = (data?.statusDistribution || []).slice(0, 6).map((s) => ({

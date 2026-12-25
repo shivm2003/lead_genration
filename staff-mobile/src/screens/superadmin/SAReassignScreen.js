@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, ScrollView, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
+import { useToast } from '../../components/ToastProvider';
 import { SectionCard, StatusPill, LoadingState, EmptyState, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -12,6 +15,7 @@ import { radii } from '../../theme/spacing';
 
 export default function SAReassignScreen({ navigation, route }) {
   const { token } = useStaffAuth();
+  const toast = useToast();
   const preselectId = route.params?.preselectLeadId || null;
 
   const [admins, setAdmins] = useState([]);
@@ -53,6 +57,10 @@ export default function SAReassignScreen({ navigation, route }) {
 
   useEffect(() => { loadAdminsAndHistory(); }, [loadAdminsAndHistory]);
   useEffect(() => { loadLeads(); }, [loadLeads]);
+  useFocusEffect(useCallback(() => {
+    loadAdminsAndHistory();
+    loadLeads();
+  }, [loadAdminsAndHistory, loadLeads]));
 
   const toggleLead = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -80,11 +88,10 @@ export default function SAReassignScreen({ navigation, route }) {
         isReassign: true,
         reason: reason.trim(),
       });
-      Alert.alert('Reassigned', `Moved ${res.assignedCount} lead(s) and preserved full history.`);
+      toast.show(`Reassigned ${res.assignedCount} lead(s)`, 'success');
       setSelectedIds([]);
       setReason('');
-      loadLeads();
-      loadAdminsAndHistory();
+      await Promise.all([loadLeads(), loadAdminsAndHistory()]);
     } catch (err) {
       Alert.alert('Failed', err.message);
     } finally {
@@ -171,6 +178,7 @@ export default function SAReassignScreen({ navigation, route }) {
           ))}
         </SectionCard>
       )}
+      <LoadingOverlay visible={saving} text="Reassigning leads…" subtext="Saving assignment & audit history" />
     </ScreenShell>
   );
 }

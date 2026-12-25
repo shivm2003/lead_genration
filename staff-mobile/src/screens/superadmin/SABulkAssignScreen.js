@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, StyleSheet } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
+import { useToast } from '../../components/ToastProvider';
 import { SectionCard, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -18,6 +21,7 @@ const ALGOS = [
 
 export default function SABulkAssignScreen({ route, navigation }) {
   const { token } = useStaffAuth();
+  const toast = useToast();
   const passedIds = route.params?.selectedLeadIds || [];
   const [mode, setMode] = useState('auto');
   const [algorithm, setAlgorithm] = useState('workload');
@@ -36,6 +40,7 @@ export default function SABulkAssignScreen({ route, navigation }) {
   }, [token]);
 
   useEffect(() => { loadAdmins(); }, [loadAdmins]);
+  useFocusEffect(useCallback(() => { loadAdmins(); }, [loadAdmins]));
 
   const runPreview = async () => {
     setBusy(true);
@@ -62,11 +67,13 @@ export default function SABulkAssignScreen({ route, navigation }) {
         preview: false,
       });
       setPreview(null);
+      if (passedIds.length > 0) navigation.setParams({ selectedLeadIds: [] });
+      toast.show(`Assigned ${res.assignedCount} lead(s)`, 'success');
       Alert.alert(
         'Distribution Complete',
         `Assigned: ${res.assignedCount}\nRemaining unassigned: ${res.unassignedCount}`
       );
-      loadAdmins();
+      await loadAdmins();
     } catch (err) {
       Alert.alert('Assign Failed', err.message);
     } finally {
@@ -90,8 +97,10 @@ export default function SABulkAssignScreen({ route, navigation }) {
     setBusy(true);
     try {
       const res = await staffApi.bulkAssign(token, { leadIds: passedIds, allocations });
+      navigation.setParams({ selectedLeadIds: [] });
+      toast.show(`Assigned ${res.assignedCount} lead(s)`, 'success');
       Alert.alert('Assigned', `Successfully assigned ${res.assignedCount} lead(s).`);
-      loadAdmins();
+      await loadAdmins();
     } catch (err) {
       Alert.alert('Assign Failed', err.message);
     } finally {
@@ -185,6 +194,7 @@ export default function SABulkAssignScreen({ route, navigation }) {
           </View>
         ))}
       </SectionCard>
+      <LoadingOverlay visible={busy} text="Distributing leads…" subtext="Updating admin workloads & assignment history" />
     </ScreenShell>
   );
 }

@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedLoader } from './AnimatedLoader';
 import { colors } from '../theme/colors';
 import { radii, shadows } from '../theme/spacing';
 
@@ -129,12 +130,7 @@ export function SimpleBarChart({ data = [], height = 140, color = colors.bluePri
 }
 
 export function LoadingState({ text = 'Loading…' }) {
-  return (
-    <View style={styles.centerBox}>
-      <ActivityIndicator size="large" color={colors.bluePrimary} />
-      <Text style={styles.loadingTxt}>{text}</Text>
-    </View>
-  );
+  return <AnimatedLoader text={text} />;
 }
 
 export function EmptyState({ icon = 'folder-open-outline', title, subtitle }) {

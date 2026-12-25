@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import InfoBanner from '../../components/InfoBanner';
 import OutlineButton from '../../components/OutlineButton';
+import { AnimatedLoader } from '../../components/AnimatedLoader';
 import { api } from '../../services/api';
 import { useAuth } from '../../services/authContext';
 import { colors } from '../../theme/colors';
@@ -87,10 +88,7 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
       </View>
 
       {loading ? (
-        <View style={styles.stateBox}>
-          <ActivityIndicator size="large" color={colors.bluePrimary} />
-          <Text style={styles.stateText}>Loading live status…</Text>
-        </View>
+        <AnimatedLoader text="Loading live status…" />
       ) : error ? (
         <View style={styles.stateBox}>
           <Ionicons name="alert-circle-outline" size={32} color={colors.danger} />

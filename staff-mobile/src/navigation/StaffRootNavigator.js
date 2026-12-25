@@ -1,9 +1,9 @@
 import React, { useRef } from 'react';
-import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedLoader } from '../components/AnimatedLoader';
 import { useStaffAuth } from '../services/staffAuthContext';
 import { colors } from '../theme/colors';
 
@@ -104,11 +104,7 @@ export default function StaffRootNavigator() {
   const navRef = useRef(null);
 
   if (!hydrated) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.skyBg }}>
-        <ActivityIndicator size="large" color={colors.bluePrimary} />
-      </View>
-    );
+    return <AnimatedLoader fullScreen text="Starting LS Admin…" />;
   }
 
   return (

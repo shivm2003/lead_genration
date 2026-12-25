@@ -1,8 +1,8 @@
 import React from 'react';
-import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../services/authContext';
+import { AnimatedLoader } from '../components/AnimatedLoader';
 import AuthStack from './AuthStack';
 import MainTabs from './MainTabs';
 import EligibilityCalculatorScreen from '../screens/calculator/EligibilityCalculatorScreen';
@@ -21,11 +21,7 @@ export default function RootNavigator() {
   const { isAuthenticated, hydrated } = useAuth();
 
   if (!hydrated) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.skyBg }}>
-        <ActivityIndicator size="large" color={colors.bluePrimary} />
-      </View>
-    );
+    return <AnimatedLoader fullScreen text="Loading Loan Solutions…" />;
   }
 
   return (

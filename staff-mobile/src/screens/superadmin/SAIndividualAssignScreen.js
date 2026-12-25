@@ -3,6 +3,8 @@ import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet } from 'reac
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
+import { useToast } from '../../components/ToastProvider';
 import { SectionCard, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
 import { staffApi } from '../../services/staffApi';
@@ -11,6 +13,7 @@ import { radii } from '../../theme/spacing';
 
 export default function SAIndividualAssignScreen({ navigation, route }) {
   const { token } = useStaffAuth();
+  const toast = useToast();
   const lead = route.params?.lead;
   const [admins, setAdmins] = useState([]);
   const [history, setHistory] = useState([]);
@@ -41,7 +44,7 @@ export default function SAIndividualAssignScreen({ navigation, route }) {
     setSaving(true);
     try {
       await staffApi.assignLead(token, lead.id, { adminId: selectedAdminId, reason: reason.trim() });
-      Alert.alert('Success', 'Lead assignment saved and admin notified.');
+      toast.show('Lead assigned and admin notified', 'success');
       navigation.goBack();
     } catch (err) {
       Alert.alert('Assign Failed', err.message);
@@ -96,6 +99,7 @@ export default function SAIndividualAssignScreen({ navigation, route }) {
         height={46}
         style={{ marginTop: 14 }}
       />
+      <LoadingOverlay visible={saving} text="Assigning lead…" subtext="Updating lead & notifying admin" />
 
       {history.length > 0 && (
         <SectionCard title="Assignment History">

@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import InfoBanner from '../../components/InfoBanner';
 import OutlineButton from '../../components/OutlineButton';
+import { AnimatedLoader } from '../../components/AnimatedLoader';
 import { useApplications } from '../../services/applicationsContext';
 import { colors, gradients } from '../../theme/colors';
 import { radii, shadows } from '../../theme/spacing';
@@ -84,10 +85,7 @@ export default function MyApplicationsScreen({ navigation }) {
 
         <View style={styles.listBody}>
           {loading && applications.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ActivityIndicator color={colors.bluePrimary} />
-              <Text style={styles.emptyText}>Loading your applications…</Text>
-            </View>
+            <AnimatedLoader text="Loading your applications…" />
           ) : applications.length === 0 ? (
             <View style={styles.emptyBox}>
               <Ionicons name="document-outline" size={30} color={colors.textMuted} />

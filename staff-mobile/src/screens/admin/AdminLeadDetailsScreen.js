@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
 import { useToast } from '../../components/ToastProvider';
 import { SectionCard, StatusPill, LoadingState, formatINR, formatIST, staffStyles } from '../../components/StaffUI';
 import { useStaffAuth } from '../../services/staffAuthContext';
@@ -36,6 +37,7 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   const [templates, setTemplates] = useState([]);
   const [selectedTpl, setSelectedTpl] = useState(null);
   const [waMessage, setWaMessage] = useState('');
+  const [savingText, setSavingText] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,24 +68,31 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
   }, []);
 
   const updateStatus = async () => {
+    setSavingText('Updating lead status…');
     try {
       await staffApi.updateLeadStatus(token, leadId, { status: newStatus, reason });
       setReason('');
-      Alert.alert('Updated', 'Lead status updated.');
-      load();
+      toast.show('Lead status updated', 'success');
+      await load();
     } catch (err) {
       Alert.alert('Update Error', err.message);
+    } finally {
+      setSavingText('');
     }
   };
 
   const addNote = async () => {
     if (!note.trim()) return;
+    setSavingText('Saving note…');
     try {
       await staffApi.addLeadNote(token, leadId, note.trim());
       setNote('');
-      load();
+      toast.show('Note saved', 'success');
+      await load();
     } catch (err) {
       Alert.alert('Error', err.message);
+    } finally {
+      setSavingText('');
     }
   };
 
@@ -92,13 +101,16 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
       Alert.alert('Date Format', 'Enter follow-up date as YYYY-MM-DD (e.g. 2026-12-26).');
       return;
     }
+    setSavingText('Scheduling follow-up…');
     try {
       await staffApi.createFollowUp(token, { leadId, scheduledDate: fuDate.trim(), scheduledTime: fuTime.trim(), notes: reason });
       setFuDate('');
-      Alert.alert('Scheduled', 'Follow-up added.');
-      load();
+      toast.show('Follow-up scheduled', 'success');
+      await load();
     } catch (err) {
       Alert.alert('Error', err.message);
+    } finally {
+      setSavingText('');
     }
   };
 
@@ -305,6 +317,7 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
           </View>
         </View>
       </Modal>
+      <LoadingOverlay visible={Boolean(savingText)} text={savingText || 'Updating…'} />
     </ScreenShell>
   );
 }

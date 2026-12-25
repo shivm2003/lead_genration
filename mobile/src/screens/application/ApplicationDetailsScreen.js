@@ -15,6 +15,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
 import { api } from '../../services/api';
 import { useAuth } from '../../services/authContext';
 import { useApplications } from '../../services/applicationsContext';
@@ -384,6 +385,7 @@ export default function ApplicationDetailsScreen({ navigation, route }) {
           </View>
         </TouchableOpacity>
       </Modal>
+      <LoadingOverlay visible={submitting} text="Submitting your loan application…" subtext="Connecting with Loan Solutions" />
     </ScreenShell>
   );
 }
