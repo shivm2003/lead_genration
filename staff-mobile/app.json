@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "Loan Solutions Staff",
+    "name": "LS Admin",
     "slug": "loan-solutions-staff",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F4F9FF",
+    "backgroundColor": "#0B2253",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.loansolutions.staff"
@@ -14,7 +14,7 @@
     "android": {
       "package": "com.loansolutions.staff",
       "adaptiveIcon": {
-        "backgroundColor": "#EAF4FF",
+        "backgroundColor": "#0B2253",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
