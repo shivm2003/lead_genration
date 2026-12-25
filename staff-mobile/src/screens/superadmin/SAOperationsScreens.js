@@ -18,6 +18,7 @@ export function SAMoreMenuScreen({ navigation }) {
     { key: 'SAAdmins', icon: 'people', title: 'Admin Management', sub: 'Create, edit, reset password & deactivate' },
     { key: 'SAExcelImport', icon: 'cloud-upload', title: 'Excel / CSV Import', sub: 'Upload, map columns, dedup & history' },
     { key: 'SACallAudit', icon: 'call', title: 'Call Audit Logs', sub: 'Internal server UTC/IST timestamps & CSV' },
+    { key: 'SADocuments', icon: 'document-attach', title: 'Document Verification', sub: 'Verify KYC & income docs marked Received by Admins' },
     { key: 'SAWhatsAppActivity', icon: 'chatbubble-ellipses', title: 'WhatsApp Activity', sub: 'Track which lead received which template & by whom' },
     { key: 'SAWhatsAppTemplates', icon: 'logo-whatsapp', title: 'WhatsApp Templates', sub: 'Variables, categories & version history' },
     { key: 'SAAnalytics', icon: 'bar-chart', title: 'Performance Analytics', sub: 'Employee comparison & Excel export' },
@@ -331,6 +332,15 @@ export function SAAuditLogsScreen({ navigation }) {
         <TextInput style={[staffStyles.input, { flex: 1.2, height: 38 }]} value={actionFilter} onChangeText={setActionFilter} placeholder="Action (e.g. LOGIN)" />
         <TextInput style={[staffStyles.input, { flex: 0.8, height: 38 }]} value={dateFrom} onChangeText={setDateFrom} placeholder="From YYYY-MM-DD" />
       </View>
+      <View style={staffStyles.chipBar}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {['', 'LEAD_DETAILS_UPDATED', 'WHATSAPP_SHARED', 'BROADCAST_ALERT_SENT', 'LEAD_ASSIGNED'].map((act) => (
+            <TouchableOpacity key={act || 'ALL'} style={[staffStyles.chip, actionFilter === act && staffStyles.chipActive]} onPress={() => setActionFilter(act)}>
+              <Text style={[staffStyles.chipText, actionFilter === act && staffStyles.chipTextActive]}>{act || 'ALL'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
       {loading ? <LoadingState /> : logs.length === 0 ? <Text style={[styles.sub, { padding: 20, textAlign: 'center' }]}>No matching audit logs.</Text> : logs.map((l) => (
         <View key={l.id} style={[staffStyles.listCard, { marginTop: 6 }]}>
           <Text style={styles.menuTitle}>{l.action} ({l.entity_type} #{l.entity_id || '—'})</Text>
@@ -345,6 +355,7 @@ export function SASettingsScreen({ navigation }) {
   const { token, user, logout } = useStaffAuth();
   const [retention, setRetention] = useState('365');
   const [waCompany, setWaCompany] = useState('Loan Solutions');
+  const [dailyCallTarget, setDailyCallTarget] = useState('50');
   const [notifOn, setNotifOn] = useState(true);
 
   useEffect(() => {
@@ -352,6 +363,7 @@ export function SASettingsScreen({ navigation }) {
       const s = r.settings || {};
       setRetention(String(s.data_retention_days || 365));
       setWaCompany(s.whatsapp_company_name || 'Loan Solutions');
+      setDailyCallTarget(String(s.daily_call_target || 50));
       setNotifOn(s.notifications_enabled !== false);
     }).catch(() => {});
   }, [token]);
@@ -361,6 +373,7 @@ export function SASettingsScreen({ navigation }) {
       await staffApi.updateSettings(token, {
         dataRetentionDays: Number(retention) || 365,
         whatsappCompanyName: waCompany.trim() || 'Loan Solutions',
+        dailyCallTarget: Number(dailyCallTarget) || 50,
         notificationsEnabled: notifOn,
       });
       Alert.alert('Saved', 'System settings updated.');
@@ -384,6 +397,8 @@ export function SASettingsScreen({ navigation }) {
         </View>
         <Text style={staffStyles.label}>Default WhatsApp Company Name</Text>
         <TextInput style={staffStyles.input} value={waCompany} onChangeText={setWaCompany} />
+        <Text style={staffStyles.label}>Daily Call Target per Admin</Text>
+        <TextInput style={staffStyles.input} keyboardType="number-pad" value={dailyCallTarget} onChangeText={setDailyCallTarget} />
         <Text style={staffStyles.label}>Audit Data Retention (days)</Text>
         <TextInput style={staffStyles.input} keyboardType="number-pad" value={retention} onChangeText={setRetention} />
         <GradientButton title="Save System Settings" onPress={save} height={44} style={{ marginTop: 12 }} />

@@ -138,6 +138,10 @@ export const staffApi = {
   logWhatsAppActivity: (token, payload) => request('/whatsapp/activity', { method: 'POST', token, body: payload }),
   getSuperAdminWhatsAppLogs: (token, params = {}) =>
     request(`/superadmin/whatsapp-logs${buildQuery(params)}`, { token }),
+  broadcastAlert: (token, payload) =>
+    request('/superadmin/notifications/broadcast', { method: 'POST', token, body: payload }),
+  getSuperAdminDocuments: (token, params = {}) =>
+    request(`/superadmin/documents${buildQuery(params)}`, { token }),
 
   // Follow-ups
   getFollowUps: (token, params = {}) => request(`/followups${buildQuery(params)}`, { token }),

@@ -316,3 +316,4 @@ const styles = StyleSheet.create({
   waBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#D1FAE5', alignSelf: 'flex-start' },
   waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46' },
 });
+

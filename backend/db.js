@@ -441,7 +441,8 @@ const initializeDatabase = async () => {
     ALTER TABLE loan_solutions_assignment_settings
     ADD COLUMN IF NOT EXISTS data_retention_days INTEGER NOT NULL DEFAULT 365,
     ADD COLUMN IF NOT EXISTS notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS whatsapp_company_name VARCHAR(120) NOT NULL DEFAULT 'Loan Solutions';
+    ADD COLUMN IF NOT EXISTS whatsapp_company_name VARCHAR(120) NOT NULL DEFAULT 'Loan Solutions',
+    ADD COLUMN IF NOT EXISTS daily_call_target INTEGER NOT NULL DEFAULT 50;
 
     CREATE TABLE IF NOT EXISTS loan_solutions_staff_notifications (
       id SERIAL PRIMARY KEY,

@@ -786,8 +786,9 @@ function createStaffRouter(pool) {
 
   router.get('/superadmin/activity', auth, requireSuperAdmin, async (_req, res) => {
     try {
-      const cfgRes = await pool.query(`SELECT heartbeat_interval_sec, inactive_threshold_sec FROM loan_solutions_assignment_settings WHERE id = 1;`);
+      const cfgRes = await pool.query(`SELECT heartbeat_interval_sec, inactive_threshold_sec, daily_call_target FROM loan_solutions_assignment_settings WHERE id = 1;`);
       const thresholdSec = cfgRes.rows[0]?.inactive_threshold_sec || 90;
+      const dailyCallTarget = cfgRes.rows[0]?.daily_call_target || 50;
 
       const r = await pool.query(`
         SELECT u.id, u.full_name, u.employee_id, u.phone, u.role, u.is_active,
@@ -796,8 +797,10 @@ function createStaffRouter(pool) {
                s.session_status, s.current_screen AS session_screen,
                EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.last_heartbeat_at)) AS heartbeat_age_sec,
                (SELECT COUNT(*)::int FROM loan_solutions_call_events ce WHERE ce.admin_id = u.id AND (ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+               (SELECT COUNT(*)::int FROM loan_solutions_whatsapp_logs w WHERE w.admin_id = u.id AND (w.launched_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS wa_shares_today,
                (SELECT COUNT(*)::int FROM loan_solutions_lead_status_history h WHERE h.changed_by = u.id AND (h.changed_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS updates_today,
-               (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE) AS assigned_leads
+               (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE) AS assigned_leads,
+               (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE AND c.do_not_contact = FALSE AND LOWER(c.status) NOT IN ('converted','lead','not_interested','invalid','do_not_contact')) AS queue_remaining
         FROM loan_solutions_users u
         LEFT JOIN LATERAL (
           SELECT * FROM loan_solutions_admin_sessions s2
@@ -826,11 +829,13 @@ function createStaffRouter(pool) {
         lastLogoutAt: row.last_logout_at || null,
         currentScreen: row.session_screen || row.current_screen || null,
         callsToday: row.calls_today ?? 0,
+        waSharesToday: row.wa_shares_today ?? 0,
         leadsUpdatedToday: row.updates_today ?? 0,
-        assignedLeads: row.assigned_leads ?? 0
+        assignedLeads: row.assigned_leads ?? 0,
+        queueRemaining: row.queue_remaining ?? 0
       }));
 
-      res.json({ inactiveThresholdSec: thresholdSec, admins: list, serverTime: new Date().toISOString() });
+      res.json({ inactiveThresholdSec: thresholdSec, dailyCallTarget, admins: list, serverTime: new Date().toISOString() });
     } catch (err) {
       console.error('[Monitor] Error:', err.message);
       res.status(500).json({ error: 'Failed to load activity monitor.' });

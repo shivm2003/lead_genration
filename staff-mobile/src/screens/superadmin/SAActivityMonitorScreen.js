@@ -99,7 +99,8 @@ export default function SAActivityMonitorScreen() {
                 <Text style={styles.meta}>Logout: {formatIST(a.lastLogoutAt)}</Text>
                 <Text style={styles.meta}>Last Heartbeat: {formatIST(a.lastHeartbeatAt)}</Text>
                 <Text style={styles.meta}>Last Active: {formatIST(a.lastActiveAt)}</Text>
-                <Text style={styles.meta}>Calls Today: {a.callsToday} · Leads Updated: {a.leadsUpdatedToday}</Text>
+                <Text style={styles.meta}>Calls Today: {a.callsToday} · WA Today: {a.waSharesToday ?? 0} · Leads Updated: {a.leadsUpdatedToday}</Text>
+                <Text style={styles.meta}>Assigned: {a.assignedLeads} · Calling Queue Left: {a.queueRemaining ?? 0}</Text>
               </View>
 
               <View style={[staffStyles.row, { marginTop: 10 }]}>

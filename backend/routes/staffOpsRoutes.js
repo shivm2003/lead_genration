@@ -784,7 +784,7 @@ function createStaffOpsRouter(pool) {
   router.get('/analytics/superadmin', auth, requireSuperAdmin, async (req, res) => {
     try {
       const range = getDateRangeFilter(req.query);
-      const [kpiRes, statusRes, adminCompRes, callsDailyRes, allocDailyRes, convTrendRes, fuCompRes, ageingRes] = await Promise.all([
+      const [kpiRes, statusRes, adminCompRes, callsDailyRes, allocDailyRes, convTrendRes, fuCompRes, ageingRes, cfgRes] = await Promise.all([
         pool.query(`
           SELECT
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE is_archived = FALSE) AS total_leads,
@@ -796,6 +796,9 @@ function createStaffOpsRouter(pool) {
             (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = TRUE) AS active_admins,
             (SELECT COUNT(*)::int FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = FALSE) AS inactive_admins,
             (SELECT COUNT(*)::int FROM loan_solutions_call_events WHERE (call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+            (SELECT COUNT(*)::int FROM loan_solutions_whatsapp_logs WHERE (launched_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS wa_shares_today,
+            (SELECT COUNT(DISTINCT lead_id)::int FROM loan_solutions_lead_documents WHERE doc_status = 'received') AS docs_awaiting_verification,
+            (SELECT COUNT(DISTINCT ce.lead_id)::int FROM loan_solutions_call_events ce JOIN loan_solutions_calling_data c ON c.id = ce.lead_id WHERE c.is_archived = FALSE) AS called_leads,
             (SELECT COUNT(*)::int FROM loan_solutions_lead_followups WHERE followup_status = 'pending' AND (scheduled_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS followups_today;
         `),
         pool.query(`SELECT LOWER(status) AS status, COUNT(*)::int AS count FROM loan_solutions_calling_data WHERE is_archived = FALSE GROUP BY LOWER(status) ORDER BY count DESC;`),
@@ -803,6 +806,9 @@ function createStaffOpsRouter(pool) {
           SELECT u.id, u.full_name, u.employee_id,
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE) AS assigned,
             (SELECT COUNT(*)::int FROM loan_solutions_call_events ce WHERE ce.admin_id = u.id AND (ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date) AS calls_initiated,
+            (SELECT COUNT(*)::int FROM loan_solutions_call_events ce WHERE ce.admin_id = u.id AND (ce.call_initiated_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS calls_today,
+            (SELECT COUNT(*)::int FROM loan_solutions_whatsapp_logs w WHERE w.admin_id = u.id AND (w.launched_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date) AS wa_shares_today,
+            (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND c.is_archived = FALSE AND c.do_not_contact = FALSE AND LOWER(c.status) NOT IN ('converted','lead','not_interested','invalid','do_not_contact')) AS queue_remaining,
             (SELECT COUNT(*)::int FROM loan_solutions_lead_followups f WHERE f.admin_id = u.id AND f.followup_status = 'completed') AS followups_completed,
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND LOWER(c.status) = 'interested') AS interested,
             (SELECT COUNT(*)::int FROM loan_solutions_calling_data c WHERE c.assigned_admin_id = u.id AND LOWER(c.status) IN ('converted','lead')) AS converted
@@ -844,12 +850,14 @@ function createStaffOpsRouter(pool) {
             COUNT(*) FILTER (WHERE EXTRACT(DAY FROM (CURRENT_TIMESTAMP - created_at)) >= 15)::int AS d15_plus
           FROM loan_solutions_calling_data
           WHERE is_archived = FALSE AND LOWER(status) NOT IN ('converted','lead','rejected','invalid');
-        `)
+        `),
+        pool.query(`SELECT daily_call_target FROM loan_solutions_assignment_settings WHERE id = 1;`)
       ]);
 
       const k = kpiRes.rows[0] || {};
       const fu = fuCompRes.rows[0] || { completed: 0, upcoming: 0, overdue: 0 };
       const ag = ageingRes.rows[0] || { d0_3: 0, d4_7: 0, d8_14: 0, d15_plus: 0 };
+      const dailyCallTarget = cfgRes.rows[0]?.daily_call_target || 50;
       res.json({
         range,
         note: 'Call initiation counts reflect dialler launches only, not verified connected conversations.',
@@ -861,9 +869,19 @@ function createStaffOpsRouter(pool) {
           activeAdmins: k.active_admins ?? 0,
           inactiveAdmins: k.inactive_admins ?? 0,
           callsInitiatedToday: k.calls_today ?? 0,
+          waSharesToday: k.wa_shares_today ?? 0,
+          docsAwaitingVerification: k.docs_awaiting_verification ?? 0,
+          dailyCallTarget,
           followUpsDueToday: k.followups_today ?? 0,
           interestedLeads: k.interested_leads ?? 0,
           convertedLeads: k.converted_leads ?? 0
+        },
+        funnel: {
+          total: k.total_leads ?? 0,
+          assigned: k.assigned_leads ?? 0,
+          called: k.called_leads ?? 0,
+          interested: k.interested_leads ?? 0,
+          converted: k.converted_leads ?? 0
         },
         statusDistribution: statusRes.rows,
         adminComparison: adminCompRes.rows.map((a) => ({
@@ -889,7 +907,7 @@ function createStaffOpsRouter(pool) {
 
   router.get('/analytics/admin', auth, async (req, res) => {
     const uid = req.staff.userId;
-    const [r, calledRes, streakRes] = await Promise.all([
+    const [r, calledRes, streakRes, cfgRes] = await Promise.all([
       pool.query(`
         SELECT
           (SELECT COUNT(*)::int FROM loan_solutions_calling_data WHERE assigned_admin_id = $1 AND is_archived = FALSE) AS assigned,
@@ -913,11 +931,13 @@ function createStaffOpsRouter(pool) {
         FROM loan_solutions_call_events
         WHERE admin_id = $1 AND call_initiated_at >= CURRENT_TIMESTAMP - INTERVAL '14 days';
       `, [uid]),
+      pool.query(`SELECT daily_call_target FROM loan_solutions_assignment_settings WHERE id = 1;`)
     ]);
     const k = r.rows[0] || {};
     const assigned = k.assigned ?? 0;
     const interested = k.interested ?? 0;
     const converted = k.converted ?? 0;
+    const dailyCallTarget = cfgRes.rows[0]?.daily_call_target || 50;
     res.json({
       stats: {
         totalAssigned: assigned,
@@ -926,7 +946,7 @@ function createStaffOpsRouter(pool) {
         interestedLeads: interested,
         convertedLeads: converted,
         callsInitiatedToday: k.calls_today ?? 0,
-        dailyCallTarget: 50,
+        dailyCallTarget,
         totalCallsInitiated: k.total_calls ?? 0,
         followUpsCompleted: k.followups_completed ?? 0,
         followUpsPending: k.followups_pending ?? 0,
@@ -1027,6 +1047,7 @@ function createStaffOpsRouter(pool) {
     const thresh = Math.max(45, Math.min(900, Number.parseInt(req.body?.inactiveThresholdSec, 10) || 90));
     const maxLeads = Math.max(1, Math.min(100000, Number.parseInt(req.body?.maximumLeadsPerAdmin, 10) || 500));
     const retention = Math.max(30, Math.min(3650, Number.parseInt(req.body?.dataRetentionDays, 10) || 365));
+    const dailyCallTarget = Math.max(5, Math.min(500, Number.parseInt(req.body?.dailyCallTarget, 10) || 50));
     const notifEnabled = req.body?.notificationsEnabled !== false;
     const waCompany = String(req.body?.whatsappCompanyName || 'Loan Solutions').trim().slice(0, 120) || 'Loan Solutions';
     const r = await pool.query(
@@ -1034,10 +1055,10 @@ function createStaffOpsRouter(pool) {
         UPDATE loan_solutions_assignment_settings
         SET heartbeat_interval_sec=$1, inactive_threshold_sec=$2, maximum_leads_per_admin=$3,
             data_retention_days=$4, notifications_enabled=$5, whatsapp_company_name=$6,
-            updated_by=$7, updated_at=CURRENT_TIMESTAMP
+            daily_call_target=$7, updated_by=$8, updated_at=CURRENT_TIMESTAMP
         WHERE id=1 RETURNING *;
       `,
-      [hb, thresh, maxLeads, retention, notifEnabled, waCompany, req.staff.userId]
+      [hb, thresh, maxLeads, retention, notifEnabled, waCompany, dailyCallTarget, req.staff.userId]
     );
     await writeAuditLog(pool, {
       actorId: req.staff.userId,
@@ -1045,10 +1066,98 @@ function createStaffOpsRouter(pool) {
       action: 'SETTINGS_UPDATED',
       entityType: 'settings',
       entityId: '1',
-      newValues: { hb, thresh, maxLeads, retention, notifEnabled, waCompany },
+      newValues: { hb, thresh, maxLeads, retention, notifEnabled, waCompany, dailyCallTarget },
       ipAddress: getClientIp(req)
     });
     res.json({ success: true, settings: r.rows[0] });
+  });
+
+  router.post('/superadmin/notifications/broadcast', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const targetAdminId = req.body?.targetAdminId ? Number.parseInt(req.body.targetAdminId, 10) : null;
+      const title = String(req.body?.title || '').trim().slice(0, 180);
+      const body = String(req.body?.body || '').trim().slice(0, 1000);
+      if (!title || !body) return res.status(400).json({ error: 'Alert title and message are required.' });
+
+      let recipients = [];
+      if (Number.isFinite(targetAdminId)) {
+        const uRes = await pool.query(`SELECT id FROM loan_solutions_users WHERE id = $1 AND is_active = TRUE LIMIT 1;`, [targetAdminId]);
+        if (uRes.rowCount === 0) return res.status(404).json({ error: 'Target active admin not found.' });
+        recipients = [targetAdminId];
+      } else {
+        const uRes = await pool.query(`SELECT id FROM loan_solutions_users WHERE role = 'staff_admin' AND is_active = TRUE;`);
+        recipients = uRes.rows.map((u) => u.id);
+      }
+
+      if (recipients.length === 0) {
+        return res.status(400).json({ error: 'No active admins found to notify.' });
+      }
+
+      await pool.query(
+        `INSERT INTO loan_solutions_staff_notifications (user_id, title, body, type) SELECT UNNEST($1::int[]), $2, $3, 'broadcast';`,
+        [recipients, title, body]
+      );
+
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: 'BROADCAST_ALERT_SENT',
+        entityType: 'notification',
+        entityId: targetAdminId ? String(targetAdminId) : 'all_admins',
+        newValues: { title, recipientCount: recipients.length },
+        ipAddress: getClientIp(req)
+      });
+
+      emitStaffEvent('notification', { targetAdminId: targetAdminId || 'all', title, recipientCount: recipients.length });
+      res.status(201).json({ success: true, recipientCount: recipients.length });
+    } catch (err) {
+      console.error('[SuperAdmin] Broadcast alert error:', err.message);
+      res.status(500).json({ error: 'Failed to send alert.' });
+    }
+  });
+
+  router.get('/superadmin/documents', auth, requireSuperAdmin, async (req, res) => {
+    try {
+      const status = String(req.query.status || 'received').trim().toLowerCase();
+      const adminId = req.query.adminId && Number.isFinite(Number(req.query.adminId)) ? Number(req.query.adminId) : null;
+      const search = String(req.query.search || '').trim();
+
+      const conds = ['c.is_archived = FALSE'];
+      const params = [];
+      if (status && status !== 'all' && ['pending', 'received', 'verified'].includes(status)) {
+        params.push(status);
+        conds.push(`d.doc_status = $${params.length}`);
+      }
+      if (adminId) {
+        params.push(adminId);
+        conds.push(`c.assigned_admin_id = $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conds.push(`(CAST(c.id AS TEXT) ILIKE $${params.length} OR c.full_name ILIKE $${params.length} OR c.phone ILIKE $${params.length})`);
+      }
+
+      const where = `WHERE ${conds.join(' AND ')}`;
+      const r = await pool.query(
+        `
+          SELECT d.id, d.lead_id, d.doc_key, d.doc_label, d.doc_status, d.updated_at,
+                 c.full_name AS customer_name, c.phone, c.loan_type, c.loan_amount,
+                 u.full_name AS admin_name
+          FROM loan_solutions_lead_documents d
+          JOIN loan_solutions_calling_data c ON c.id = d.lead_id
+          LEFT JOIN loan_solutions_users u ON u.id = c.assigned_admin_id
+          ${where}
+          ORDER BY d.doc_status = 'received' DESC, d.updated_at DESC
+          LIMIT 250;
+        `,
+        params
+      );
+
+      res.json({ documents: r.rows });
+    } catch (err) {
+      console.error('[SuperAdmin] Documents queue error:', err.message);
+      res.status(500).json({ error: 'Failed to load document verification queue.' });
+    }
   });
 
   return router;

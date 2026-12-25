@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
 import GradientButton from '../../components/GradientButton';
+import { LoadingOverlay } from '../../components/AnimatedLoader';
 import { useToast } from '../../components/ToastProvider';
 import {
   KpiCard,
@@ -38,6 +39,10 @@ export default function SADashboardScreen({ navigation }) {
   const [data, setData] = useState(null);
   const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [alertModal, setAlertModal] = useState(false);
+  const [alertTitle, setAlertTitle] = useState('');
+  const [alertBody, setAlertBody] = useState('');
+  const [sendingAlert, setSendingAlert] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -69,6 +74,27 @@ export default function SADashboardScreen({ navigation }) {
   );
 
   const k = data?.kpis || {};
+  const funnel = data?.funnel || { assigned: 0, called: 0, interested: 0, converted: 0 };
+  const dailyTarget = k.dailyCallTarget || 50;
+
+  const sendBroadcast = async () => {
+    if (!alertTitle.trim() || !alertBody.trim()) {
+      toast.show('Enter alert title and message', 'error');
+      return;
+    }
+    setSendingAlert(true);
+    try {
+      const res = await staffApi.broadcastAlert(token, { title: alertTitle.trim(), body: alertBody.trim() });
+      setAlertModal(false);
+      setAlertTitle('');
+      setAlertBody('');
+      toast.show(`Alert sent to ${res.recipientCount} admin(s)`, 'success');
+    } catch (err) {
+      toast.show(err.message, 'error');
+    } finally {
+      setSendingAlert(false);
+    }
+  };
   const statusBars = (data?.statusDistribution || []).slice(0, 6).map((s) => ({
     label: s.status,
     value: s.count,
@@ -156,10 +182,34 @@ export default function SADashboardScreen({ navigation }) {
             <KpiCard label="Active Admins" value={k.activeAdmins} icon="people" accent="#16A34A" onPress={() => navigation.navigate('SAMonitorTab')} />
             <KpiCard label="Inactive Admins" value={k.inactiveAdmins} icon="person-remove" accent="#DC2626" />
             <KpiCard label="Calls Initiated Today" value={k.callsInitiatedToday} icon="call" accent="#6D28D9" onPress={() => navigation.navigate('SACallAudit')} />
+            <KpiCard label="WA Shares Today" value={k.waSharesToday} icon="logo-whatsapp" accent="#12B76A" onPress={() => navigation.navigate('SAWhatsAppActivity')} />
+            <KpiCard label="Docs to Verify" value={k.docsAwaitingVerification} icon="document-attach" accent="#0284C7" onPress={() => navigation.navigate('SADocuments')} />
             <KpiCard label="Follow-ups Due Today" value={k.followUpsDueToday} icon="alarm" accent="#EA580C" onPress={() => navigation.navigate('SAFollowUps')} />
             <KpiCard label="Interested Leads" value={k.interestedLeads} icon="thumbs-up" accent="#0E7490" />
             <KpiCard label="Converted Leads" value={k.convertedLeads} icon="trophy" accent="#15803D" />
           </View>
+
+          <SectionCard title="Team Conversion Funnel" subtitle={`Daily Call Target: ${dailyTarget} calls / admin`}>
+            {[
+              { label: 'Assigned Leads', val: funnel.assigned, color: colors.navy },
+              { label: 'Leads Called', val: funnel.called, color: '#6D28D9' },
+              { label: 'Interested', val: funnel.interested, color: '#0E7490' },
+              { label: 'Converted', val: funnel.converted, color: '#16A34A' },
+            ].map((step) => {
+              const pct = funnel.assigned > 0 ? Math.round((step.val / funnel.assigned) * 100) : 0;
+              return (
+                <View key={step.label} style={{ marginTop: 8 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={styles.actMeta}>{step.label}</Text>
+                    <Text style={[styles.actMeta, { fontWeight: '800', color: colors.navy }]}>{step.val} ({pct}%)</Text>
+                  </View>
+                  <View style={styles.progTrack}>
+                    <View style={[styles.progFill, { width: `${Math.min(100, pct)}%`, backgroundColor: step.color }]} />
+                  </View>
+                </View>
+              );
+            })}
+          </SectionCard>
 
           <Text style={[staffStyles.disclaimer, { marginTop: 10 }]}>
             ℹ️ Call initiation counts reflect mobile dialler launches (tel:) only — not verified connected calls or duration.
@@ -207,7 +257,7 @@ export default function SADashboardScreen({ navigation }) {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.actName}>{a.fullName} {a.employeeId ? `(${a.employeeId})` : ''}</Text>
                   <Text style={styles.actMeta}>
-                    {a.assignedLeads} leads · {a.callsToday} calls today · Last active: {formatIST(a.lastActiveAt)}
+                    {a.assignedLeads} leads · {a.callsToday}/{dailyTarget} calls · {a.queueRemaining ?? 0} in queue · Last: {formatIST(a.lastActiveAt)}
                   </Text>
                 </View>
                 <ActivityDot status={a.status} />
@@ -231,6 +281,14 @@ export default function SADashboardScreen({ navigation }) {
             <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SAAnalytics')}>
               <Ionicons name="bar-chart" size={20} color="#6D28D9" />
               <Text style={styles.quickTxt}>Analytics</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('SADocuments')}>
+              <Ionicons name="document-attach" size={20} color="#0284C7" />
+              <Text style={styles.quickTxt}>Verify Docs</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickBtn} onPress={() => setAlertModal(true)}>
+              <Ionicons name="megaphone" size={20} color="#DC2626" />
+              <Text style={styles.quickTxt}>Send Alert</Text>
             </TouchableOpacity>
           </View>
         </>
@@ -264,6 +322,23 @@ export default function SADashboardScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+
+      <Modal visible={alertModal} transparent animationType="slide" onRequestClose={() => setAlertModal(false)}>
+        <View style={staffStyles.modalBg}>
+          <View style={staffStyles.modalSheet}>
+            <View style={staffStyles.modalHead}>
+              <Text style={staffStyles.modalTitle}>Broadcast Alert to Admins</Text>
+              <TouchableOpacity onPress={() => setAlertModal(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
+            </View>
+            <Text style={staffStyles.label}>Alert Title</Text>
+            <TextInput style={staffStyles.input} value={alertTitle} onChangeText={setAlertTitle} placeholder="e.g. Urgent: Clear overdue follow-ups by 5 PM" />
+            <Text style={staffStyles.label}>Message</Text>
+            <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={alertBody} onChangeText={setAlertBody} placeholder="Write announcement for all active Admins…" />
+            <GradientButton title="Send Broadcast Alert" onPress={sendBroadcast} height={46} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
+      <LoadingOverlay visible={sendingAlert} text="Sending alert to Admins…" />
     </ScreenShell>
   );
 }
@@ -283,5 +358,7 @@ const styles = StyleSheet.create({
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 16 },
   quickBtn: { width: '48.5%', backgroundColor: colors.white, borderRadius: radii.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderLight },
   quickTxt: { fontSize: 12.5, fontWeight: '800', color: colors.navy },
+  progTrack: { height: 7, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginTop: 4 },
+  progFill: { height: '100%', backgroundColor: colors.bluePrimary, borderRadius: 999 },
 });
 

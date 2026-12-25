@@ -132,3 +132,4 @@ const styles = StyleSheet.create({
   resValue: { fontSize: 24, fontWeight: '900', color: colors.navy, marginTop: 2 },
   resSub: { fontSize: 11, color: colors.textSecondary, marginTop: 4 },
 });
+
