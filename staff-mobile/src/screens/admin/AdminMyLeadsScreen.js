@@ -14,7 +14,7 @@ import { staffApi } from '../../services/staffApi';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
-const STATUS_FILTERS = ['all', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const STATUS_FILTERS = ['all', 'hearted', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
 const CALL_OUTCOMES = [
   'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
   'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
@@ -49,7 +49,8 @@ export default function AdminMyLeadsScreen({ navigation }) {
     setLoading(true);
     try {
       const params = { page, limit: 50, search: search.trim() };
-      if (filter === 'wa_sent') params.waStatus = 'sent';
+      if (filter === 'hearted') params.hearted = 'true';
+      else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
       const res = await staffApi.getLeads(token, params);
@@ -128,6 +129,18 @@ export default function AdminMyLeadsScreen({ navigation }) {
       Alert.alert('Saved', 'Call outcome recorded.');
       load();
     } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const toggleHeart = async (lead) => {
+    const next = !lead.isHearted;
+    setLeads((prev) => prev.map((x) => (x.id === lead.id ? { ...x, isHearted: next } : x)));
+    try {
+      await staffApi.toggleLeadHeart(token, lead.id, next);
+      toast.show(next ? 'Added to Hearted Leads' : 'Removed from Hearted', 'success');
+    } catch (err) {
+      setLeads((prev) => prev.map((x) => (x.id === lead.id ? { ...x, isHearted: !next } : x)));
       Alert.alert('Error', err.message);
     }
   };
@@ -223,7 +236,14 @@ export default function AdminMyLeadsScreen({ navigation }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
           {STATUS_FILTERS.map((s) => (
             <TouchableOpacity key={s} style={[staffStyles.chip, filter === s && staffStyles.chipActive]} onPress={() => { setFilter(s); setPage(1); }}>
-              <Text style={[staffStyles.chipText, filter === s && staffStyles.chipTextActive]}>{s.replace(/_/g, ' ').toUpperCase()}</Text>
+              {s === 'hearted' ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="heart" size={12} color={filter === s ? colors.white : '#EF4444'} />
+                  <Text style={[staffStyles.chipText, filter === s && staffStyles.chipTextActive]}>HEARTED</Text>
+                </View>
+              ) : (
+                <Text style={[staffStyles.chipText, filter === s && staffStyles.chipTextActive]}>{s.replace(/_/g, ' ').toUpperCase()}</Text>
+              )}
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -251,7 +271,12 @@ export default function AdminMyLeadsScreen({ navigation }) {
                 </View>
               )}
             </View>
-            <StatusPill status={lead.status} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity onPress={() => toggleHeart(lead)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name={lead.isHearted ? 'heart' : 'heart-outline'} size={22} color={lead.isHearted ? '#EF4444' : '#94A3B8'} />
+              </TouchableOpacity>
+              <StatusPill status={lead.status} />
+            </View>
           </View>
 
           <View style={[staffStyles.row, { marginTop: 10 }]}>

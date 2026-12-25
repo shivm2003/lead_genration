@@ -170,6 +170,9 @@ function sanitizeLeadForStaff(row, isSuperAdmin) {
     lastWhatsAppTemplateId: row.last_whatsapp_template_id || null,
     lastWhatsAppTemplateName: row.last_whatsapp_template_name || null,
     whatsappSentCount: Number(row.whatsapp_sent_count || 0),
+    isHearted: Boolean(row.is_hearted),
+    heartedAt: row.hearted_at || null,
+    heartedBy: row.hearted_by || null,
     assignedAdminId: row.assigned_admin_id || null,
     assignedAdminName: row.assigned_admin_name || null,
     assignedAt: row.assigned_at || null,
@@ -1574,6 +1577,9 @@ function createStaffRouter(pool) {
       } else if (waStatus === 'not_sent') {
         conditions.push('COALESCE(c.whatsapp_sent_count, 0) = 0');
       }
+      if (String(req.query.hearted || '').toLowerCase() === 'true') {
+        conditions.push('c.is_hearted = TRUE');
+      }
       const search = String(req.query.search || '').trim();
       if (search) {
         params.push(`%${search}%`);
@@ -1760,6 +1766,50 @@ function createStaffRouter(pool) {
     } catch (err) {
       console.error('[StaffLeads] Status error:', err.message);
       res.status(500).json({ error: 'Failed to update lead status.' });
+    }
+  });
+
+  router.patch('/leads/:id/heart', auth, async (req, res) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid lead ID.' });
+      const isSA = req.staff.staffRole === 'SUPER_ADMIN';
+
+      const prevRes = await pool.query(`SELECT * FROM loan_solutions_calling_data WHERE id = $1 LIMIT 1;`, [id]);
+      if (prevRes.rowCount === 0) return res.status(404).json({ error: 'Lead not found.' });
+      const prev = prevRes.rows[0];
+      if (!isSA && Number(prev.assigned_admin_id) !== req.staff.userId) {
+        return res.status(403).json({ error: 'You can only heart your assigned leads.' });
+      }
+
+      const nextHeart = req.body?.isHearted !== undefined ? Boolean(req.body.isHearted) : !Boolean(prev.is_hearted);
+      const upd = await pool.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET is_hearted = $2,
+              hearted_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE NULL END,
+              hearted_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1 RETURNING *;
+        `,
+        [id, nextHeart, req.staff.userId]
+      );
+
+      await writeAuditLog(pool, {
+        actorId: req.staff.userId,
+        actorRole: req.staff.staffRole,
+        action: nextHeart ? 'LEAD_HEARTED' : 'LEAD_UNHEARTED',
+        entityType: 'calling_lead',
+        entityId: String(id),
+        newValues: { isHearted: nextHeart },
+        ipAddress: getClientIp(req)
+      });
+      emitStaffEvent('lead_heart', { leadId: id, isHearted: nextHeart, by: req.staff.userId });
+
+      res.json({ success: true, lead: sanitizeLeadForStaff(upd.rows[0], isSA) });
+    } catch (err) {
+      console.error('[StaffLeads] Heart toggle error:', err.message);
+      res.status(500).json({ error: 'Failed to update heart status.' });
     }
   });
 

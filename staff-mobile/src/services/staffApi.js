@@ -106,6 +106,7 @@ export const staffApi = {
   createLead: (token, payload) => request('/leads', { method: 'POST', token, body: payload }),
   updateLead: (token, id, payload) => request(`/leads/${id}`, { method: 'PUT', token, body: payload }),
   updateLeadStatus: (token, id, payload) => request(`/leads/${id}/status`, { method: 'PATCH', token, body: payload }),
+  toggleLeadHeart: (token, id, isHearted) => request(`/leads/${id}/heart`, { method: 'PATCH', token, body: { isHearted } }),
   addLeadNote: (token, id, content) => request(`/leads/${id}/notes`, { method: 'POST', token, body: { content } }),
 
   // Assignment

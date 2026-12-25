@@ -15,6 +15,7 @@ import { radii } from '../../theme/spacing';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
+  { key: 'hearted', label: 'Hearted', isHeart: true },
   { key: 'wa_sent', label: 'WA Sent', isWa: true },
   { key: 'wa_not_sent', label: 'WA Not Sent', isWa: true },
   { key: 'unassigned', label: 'Unassigned', isAssign: true },
@@ -71,7 +72,8 @@ export default function SALeadDatabaseScreen({ navigation }) {
     setLoading(true);
     try {
       const params = { page, limit: 50, search: search.trim() };
-      if (filter === 'assigned' || filter === 'unassigned') params.assigned = filter;
+      if (filter === 'hearted') params.hearted = 'true';
+      else if (filter === 'assigned' || filter === 'unassigned') params.assigned = filter;
       else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
@@ -98,6 +100,18 @@ export default function SALeadDatabaseScreen({ navigation }) {
 
   const toggleSelect = (id) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleHeart = async (lead) => {
+    const next = !lead.isHearted;
+    setLeads((prev) => prev.map((x) => (x.id === lead.id ? { ...x, isHearted: next } : x)));
+    try {
+      await staffApi.toggleLeadHeart(token, lead.id, next);
+      toast.show(next ? 'Added to Hearted Leads' : 'Removed from Hearted', 'success');
+    } catch (err) {
+      setLeads((prev) => prev.map((x) => (x.id === lead.id ? { ...x, isHearted: !next } : x)));
+      toast.show(err.message, 'error');
+    }
   };
 
   return (
@@ -132,7 +146,14 @@ export default function SALeadDatabaseScreen({ navigation }) {
               style={[staffStyles.chip, filter === f.key && staffStyles.chipActive]}
               onPress={() => { setFilter(f.key); setPage(1); }}
             >
-              <Text style={[staffStyles.chipText, filter === f.key && staffStyles.chipTextActive]}>{f.label}</Text>
+              {f.isHeart ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="heart" size={12} color={filter === f.key ? colors.white : '#EF4444'} />
+                  <Text style={[staffStyles.chipText, filter === f.key && staffStyles.chipTextActive]}>{f.label}</Text>
+                </View>
+              ) : (
+                <Text style={[staffStyles.chipText, filter === f.key && staffStyles.chipTextActive]}>{f.label}</Text>
+              )}
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -180,7 +201,12 @@ export default function SALeadDatabaseScreen({ navigation }) {
                     )}
                   </View>
                 </TouchableOpacity>
-                <StatusPill status={lead.status} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TouchableOpacity onPress={() => toggleHeart(lead)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                    <Ionicons name={lead.isHearted ? 'heart' : 'heart-outline'} size={22} color={lead.isHearted ? '#EF4444' : '#94A3B8'} />
+                  </TouchableOpacity>
+                  <StatusPill status={lead.status} />
+                </View>
               </View>
               <View style={[staffStyles.row, { marginTop: 8 }]}>
                 <TouchableOpacity style={[staffStyles.actionBtn, { backgroundColor: colors.blueTint }]} onPress={() => navigation.navigate('SAIndividualAssign', { lead })}>

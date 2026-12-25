@@ -233,6 +233,20 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
     setFuTime(timeStr);
   };
 
+  const toggleHeart = async () => {
+    const leadObj = detail?.lead;
+    if (!leadObj) return;
+    const next = !leadObj.isHearted;
+    setDetail((prev) => ({ ...prev, lead: { ...prev.lead, isHearted: next } }));
+    try {
+      await staffApi.toggleLeadHeart(token, leadObj.id, next);
+      toast.show(next ? 'Added to Hearted Leads' : 'Removed from Hearted', 'success');
+    } catch (err) {
+      setDetail((prev) => ({ ...prev, lead: { ...prev.lead, isHearted: !next } }));
+      Alert.alert('Error', err.message);
+    }
+  };
+
   const openWa = async () => {
     setWaOpen(true);
     setSelectedTpl(null);
@@ -275,7 +289,18 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
     <ScreenShell>
       <BrandHeader showBack onBack={() => navigation.goBack()} />
 
-      <SectionCard title={lead.fullName} subtitle={`Lead #${lead.id} · +91 ${lead.phone}`} right={<StatusPill status={lead.status} />}>
+      <SectionCard
+        title={lead.fullName}
+        subtitle={`Lead #${lead.id} · +91 ${lead.phone}`}
+        right={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity onPress={toggleHeart} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name={lead.isHearted ? 'heart' : 'heart-outline'} size={22} color={lead.isHearted ? '#EF4444' : '#94A3B8'} />
+            </TouchableOpacity>
+            <StatusPill status={lead.status} />
+          </View>
+        }
+      >
         <Text style={styles.meta}>Loan: {lead.loanType} · {formatINR(lead.loanAmount)}</Text>
         <Text style={styles.meta}>City/State: {lead.city || '—'} {lead.state || ''} {lead.pincode || ''}</Text>
         {lead.email ? <Text style={styles.meta}>Email: {lead.email}</Text> : null}

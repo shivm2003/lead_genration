@@ -354,7 +354,10 @@ const initializeDatabase = async () => {
     ADD COLUMN IF NOT EXISTS last_whatsapp_at TIMESTAMP,
     ADD COLUMN IF NOT EXISTS last_whatsapp_template_id INTEGER REFERENCES loan_solutions_whatsapp_templates(id) ON DELETE SET NULL,
     ADD COLUMN IF NOT EXISTS last_whatsapp_template_name VARCHAR(150),
-    ADD COLUMN IF NOT EXISTS whatsapp_sent_count INTEGER NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS whatsapp_sent_count INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS is_hearted BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS hearted_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS hearted_by INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
 
     UPDATE loan_solutions_whatsapp_logs w
     SET template_name = COALESCE(t.template_name, 'Custom Message')
@@ -583,6 +586,10 @@ const initializeDatabase = async () => {
 
     CREATE INDEX IF NOT EXISTS idx_ls_wa_logs_launched_at
       ON loan_solutions_whatsapp_logs (launched_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_hearted
+      ON loan_solutions_calling_data (is_hearted, assigned_admin_id)
+      WHERE is_hearted = TRUE;
 
     CREATE INDEX IF NOT EXISTS idx_ls_followups_admin_status
       ON loan_solutions_lead_followups (admin_id, followup_status, scheduled_at ASC);

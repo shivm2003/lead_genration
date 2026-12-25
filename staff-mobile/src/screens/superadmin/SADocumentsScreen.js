@@ -164,3 +164,4 @@ const styles = StyleSheet.create({
   pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   pillTxt: { fontSize: 10, fontWeight: '800' },
 });
+

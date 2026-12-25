@@ -118,6 +118,19 @@ export default function AdminCallQueueScreen({ navigation }) {
     setFuTime(time);
   };
 
+  const toggleHeart = async () => {
+    if (!current) return;
+    const next = !current.isHearted;
+    setQueue((prev) => prev.map((x) => (x.id === current.id ? { ...x, isHearted: next } : x)));
+    try {
+      await staffApi.toggleLeadHeart(token, current.id, next);
+      toast.show(next ? 'Added to Hearted Leads' : 'Removed from Hearted', 'success');
+    } catch (err) {
+      setQueue((prev) => prev.map((x) => (x.id === current.id ? { ...x, isHearted: !next } : x)));
+      Alert.alert('Error', err.message);
+    }
+  };
+
   const submitOutcomeAndNext = async () => {
     if (!outcomeModal) return;
     setSavingText('Saving call outcome…');
@@ -192,7 +205,12 @@ export default function AdminCallQueueScreen({ navigation }) {
         <>
           <View style={styles.progressRow}>
             <Text style={styles.progressTxt}>Lead {index + 1} of {queue.length}</Text>
-            <StatusPill status={current.status} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity onPress={toggleHeart} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name={current.isHearted ? 'heart' : 'heart-outline'} size={22} color={current.isHearted ? '#EF4444' : '#94A3B8'} />
+              </TouchableOpacity>
+              <StatusPill status={current.status} />
+            </View>
           </View>
 
           <SectionCard
