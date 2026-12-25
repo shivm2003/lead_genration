@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F4F9FF",
+    "backgroundColor": "#EBF5FF",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.loansolutions.app"
@@ -14,7 +14,7 @@
     "android": {
       "package": "com.loansolutions.app",
       "adaptiveIcon": {
-        "backgroundColor": "#EAF4FF",
+        "backgroundColor": "#EBF5FF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
