@@ -48,6 +48,7 @@ export const staffApi = {
   me: (token) => request('/auth/me', { token }),
   updateProfile: (token, payload) => request('/auth/profile', { method: 'PATCH', token, body: payload }),
   changePassword: (token, payload) => request('/auth/change-password', { method: 'POST', token, body: payload }),
+  switchMyRole: (token, targetRole) => request('/auth/switch-role', { method: 'POST', token, body: { targetRole } }),
 
   // Activity & Notifications
   heartbeat: (token, screenName) =>

@@ -24,6 +24,21 @@ function normalizeStaffRole(dbRole) {
   return null;
 }
 
+/**
+ * Two-column role enforcement:
+ * - Fixed column (`role`) is unchangeable:
+ *     - 'user'        -> null (never enters staff app)
+ *     - 'staff_admin' -> ALWAYS 'ADMIN' (never escalated even if active_role changes)
+ *     - 'super_admin' -> uses variable `active_role` ('ADMIN' if active_role === 'staff_admin', else 'SUPER_ADMIN')
+ */
+function computeEffectiveStaffRole(fixedDbRole, activeDbRole) {
+  const fixed = normalizeStaffRole(fixedDbRole);
+  if (!fixed) return null;
+  if (fixed === 'ADMIN') return 'ADMIN';
+  const active = String(activeDbRole || '').toLowerCase();
+  return active === 'staff_admin' ? 'ADMIN' : 'SUPER_ADMIN';
+}
+
 function hashToken(raw) {
   return crypto.createHash('sha256').update(String(raw || '')).digest('hex');
 }
@@ -49,14 +64,19 @@ function signStaffAccessToken({ userId, sessionId, staffRole, phone, name }, sec
 
 function sanitizeStaffUser(row) {
   if (!row) return null;
-  const staffRole = normalizeStaffRole(row.role);
+  const fixedStaffRole = normalizeStaffRole(row.role);
+  const staffRole = computeEffectiveStaffRole(row.role, row.active_role);
   return {
     id: row.id,
     fullName: row.full_name,
     phone: row.phone,
     email: row.email,
     role: row.role,
+    fixedRole: row.role,
+    fixedStaffRole,
+    activeRole: staffRole === 'SUPER_ADMIN' ? 'super_admin' : staffRole === 'ADMIN' ? 'staff_admin' : null,
     staffRole,
+    canSwitchRole: fixedStaffRole === 'SUPER_ADMIN',
     employeeId: row.employee_id || null,
     joiningDate: row.joining_date || null,
     isActive: row.is_active !== false,
@@ -114,7 +134,7 @@ function requireStaffAuth(pool) {
         `
           SELECT s.id AS session_id, s.session_status, s.expires_at,
                  (s.expires_at <= CURRENT_TIMESTAMP) AS is_expired,
-                 u.id AS user_id, u.full_name, u.phone, u.email, u.role, u.employee_id, u.is_active
+                 u.id AS user_id, u.full_name, u.phone, u.email, u.role, u.active_role, u.employee_id, u.is_active
           FROM loan_solutions_admin_sessions s
           JOIN loan_solutions_users u ON u.id = s.admin_id
           WHERE s.id = $1 AND s.admin_id = $2
@@ -142,8 +162,9 @@ function requireStaffAuth(pool) {
         return res.status(401).json({ error: 'Session expired. Please login again.' });
       }
 
-      const staffRole = normalizeStaffRole(row.role);
-      if (!staffRole) {
+      const fixedStaffRole = normalizeStaffRole(row.role);
+      const staffRole = computeEffectiveStaffRole(row.role, row.active_role);
+      if (!fixedStaffRole || !staffRole) {
         return res.status(403).json({ error: 'Access restricted to staff accounts.' });
       }
 
@@ -151,7 +172,10 @@ function requireStaffAuth(pool) {
         userId: Number(row.user_id),
         sessionId: Number(row.session_id),
         staffRole,
+        fixedStaffRole,
+        canSwitchRole: fixedStaffRole === 'SUPER_ADMIN',
         dbRole: row.role,
+        activeRole: row.active_role || null,
         name: row.full_name,
         phone: row.phone,
         email: row.email,
@@ -256,6 +280,7 @@ module.exports = {
   staffEvents,
   emitStaffEvent,
   normalizeStaffRole,
+  computeEffectiveStaffRole,
   hashToken,
   generateRandomToken,
   signStaffAccessToken,

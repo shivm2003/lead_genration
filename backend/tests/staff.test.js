@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const {
   normalizeStaffRole,
+  computeEffectiveStaffRole,
   sanitizeCallEventForAdmin,
   computeActivityState,
   renderWhatsAppTemplate,
@@ -16,6 +17,19 @@ test('normalizeStaffRole maps DB roles cleanly to SUPER_ADMIN, ADMIN, or null', 
   assert.equal(normalizeStaffRole('staff_admin'), 'ADMIN');
   assert.equal(normalizeStaffRole('user'), null);
   assert.equal(normalizeStaffRole(''), null);
+});
+
+test('computeEffectiveStaffRole enforces unchangeable fixed role + variable active_role', () => {
+  // Both fixed & variable = staff_admin -> ADMIN
+  assert.equal(computeEffectiveStaffRole('staff_admin', 'staff_admin'), 'ADMIN');
+  // Fixed = staff_admin even if active_role tampered to super_admin -> STILL ADMIN!
+  assert.equal(computeEffectiveStaffRole('staff_admin', 'super_admin'), 'ADMIN');
+  // Fixed = super_admin + variable = staff_admin -> ADMIN interface & permissions!
+  assert.equal(computeEffectiveStaffRole('super_admin', 'staff_admin'), 'ADMIN');
+  // Fixed = super_admin + variable = super_admin -> SUPER_ADMIN!
+  assert.equal(computeEffectiveStaffRole('super_admin', 'super_admin'), 'SUPER_ADMIN');
+  // Customer role always null
+  assert.equal(computeEffectiveStaffRole('user', 'super_admin'), null);
 });
 
 test('sanitizeCallEventForAdmin strictly hides internal audit timestamp, session_id & idempotency_key', () => {

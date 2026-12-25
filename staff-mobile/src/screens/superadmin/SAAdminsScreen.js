@@ -197,6 +197,9 @@ export default function SAAdminsScreen({ navigation }) {
                   {a.assignedLeads} leads · {a.completedFollowups} follow-ups · {a.callsToday} calls today
                 </Text>
                 <Text style={styles.meta}>
+                  Fixed: {a.fixedStaffRole || 'ADMIN'} · View: {a.staffRole || 'ADMIN'}
+                </Text>
+                <Text style={styles.meta}>
                   Last Login: {formatIST(a.lastLoginAt)} · Last Active: {formatIST(a.lastActiveAt)}
                 </Text>
               </View>
@@ -222,16 +225,18 @@ export default function SAAdminsScreen({ navigation }) {
               </TouchableOpacity>
             </View>
             <View style={[staffStyles.row, { marginTop: 7 }]}>
-              <TouchableOpacity
-                style={[staffStyles.actionBtn, { backgroundColor: a.staffRole === 'SUPER_ADMIN' ? '#FFFBEB' : '#EEF2FF' }]}
-                onPress={() => toggleRole(a)}
-              >
-                <Ionicons name="swap-horizontal" size={13} color={a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA'} />
-                <Text style={[staffStyles.actionTxt, { color: a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA' }]}>
-                  {a.staffRole === 'SUPER_ADMIN' ? 'Make Admin' : 'Make Super Admin'}
-                </Text>
-              </TouchableOpacity>
-              {a.staffRole !== 'SUPER_ADMIN' && (
+              {a.canSwitchRole && (
+                <TouchableOpacity
+                  style={[staffStyles.actionBtn, { backgroundColor: a.staffRole === 'SUPER_ADMIN' ? '#FFFBEB' : '#EEF2FF' }]}
+                  onPress={() => toggleRole(a)}
+                >
+                  <Ionicons name="swap-horizontal" size={13} color={a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA'} />
+                  <Text style={[staffStyles.actionTxt, { color: a.staffRole === 'SUPER_ADMIN' ? '#B45309' : '#4338CA' }]}>
+                    {a.staffRole === 'SUPER_ADMIN' ? 'Switch to Admin View' : 'Switch to Super Admin View'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {a.fixedStaffRole !== 'SUPER_ADMIN' && (
                 <TouchableOpacity
                   style={[staffStyles.actionBtn, { backgroundColor: a.isActive ? '#FEE2E2' : '#DCFCE7' }]}
                   onPress={() => toggleStatus(a)}

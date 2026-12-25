@@ -233,6 +233,35 @@ export function AdminProfileScreen() {
         <GradientButton title="Update Password" onPress={changePwd} height={44} style={{ marginTop: 10 }} />
       </SectionCard>
 
+      {user?.canSwitchRole && (
+        <SectionCard title="Super Admin Access" subtitle="Your fixed role is Super Admin">
+          <GradientButton
+            title="Switch to Super Admin View"
+            height={44}
+            onPress={() => {
+              Alert.alert(
+                'Switch to Super Admin View',
+                'You will be signed out and must login again to load Super Admin screens.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Switch & Logout',
+                    onPress: async () => {
+                      try {
+                        await staffApi.switchMyRole(token, 'SUPER_ADMIN');
+                        await logout();
+                      } catch (err) {
+                        Alert.alert('Error', err.message);
+                      }
+                    },
+                  },
+                ]
+              );
+            }}
+          />
+        </SectionCard>
+      )}
+
       <TouchableOpacity style={styles.logoutRow} onPress={logout}>
         <Ionicons name="log-out-outline" size={20} color={colors.danger} />
         <Text style={{ fontSize: 14, fontWeight: '800', color: colors.danger, flex: 1 }}>Logout</Text>

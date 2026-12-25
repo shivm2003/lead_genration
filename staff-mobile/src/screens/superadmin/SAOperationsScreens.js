@@ -13,7 +13,7 @@ import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
 export function SAMoreMenuScreen({ navigation }) {
-  const { user, logout } = useStaffAuth();
+  const { token, user, logout } = useStaffAuth();
   const items = [
     { key: 'SAAdmins', icon: 'people', title: 'Admin Management', sub: 'Create, edit, reset password & deactivate' },
     { key: 'SAExcelImport', icon: 'cloud-upload', title: 'Excel / CSV Import', sub: 'Upload, map columns, dedup & history' },
@@ -44,6 +44,41 @@ export function SAMoreMenuScreen({ navigation }) {
             <Ionicons name="chevron-forward" size={18} color={colors.navy} />
           </TouchableOpacity>
         ))}
+
+        {user?.canSwitchRole && (
+          <TouchableOpacity
+            style={[styles.menuRow, { borderColor: '#FDE68A', backgroundColor: '#FFFBEB' }]}
+            onPress={() => {
+              Alert.alert(
+                'Switch to Admin View',
+                'You will be signed out and must login again to load the Admin interface & permissions.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Switch & Logout',
+                    onPress: async () => {
+                      try {
+                        await staffApi.switchMyRole(token, 'ADMIN');
+                        await logout();
+                      } catch (err) {
+                        Alert.alert('Error', err.message);
+                      }
+                    },
+                  },
+                ]
+              );
+            }}
+          >
+            <View style={[styles.iconBox, { backgroundColor: '#FEF3C7' }]}>
+              <Ionicons name="swap-horizontal" size={20} color="#B45309" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuTitle}>Switch to Admin View</Text>
+              <Text style={styles.sub}>Opens Admin interface after re-login</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#B45309" />
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity style={styles.logoutRow} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={colors.danger} />
@@ -357,6 +392,41 @@ export function SASettingsScreen({ navigation }) {
           <Text style={[styles.menuTitle, { flex: 1 }]}>Assignment &amp; Heartbeat Thresholds</Text>
           <Ionicons name="chevron-forward" size={18} color={colors.navy} />
         </TouchableOpacity>
+        {user?.canSwitchRole && (
+          <TouchableOpacity
+            style={[styles.menuRow, { borderColor: '#FDE68A', backgroundColor: '#FFFBEB' }]}
+            onPress={() => {
+              Alert.alert(
+                'Switch to Admin View',
+                'You will be signed out and must login again to load the Admin interface & permissions.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Switch & Logout',
+                    onPress: async () => {
+                      try {
+                        await staffApi.switchMyRole(token, 'ADMIN');
+                        await logout();
+                      } catch (err) {
+                        Alert.alert('Error', err.message);
+                      }
+                    },
+                  },
+                ]
+              );
+            }}
+          >
+            <View style={[styles.iconBox, { backgroundColor: '#FEF3C7' }]}>
+              <Ionicons name="swap-horizontal" size={20} color="#B45309" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuTitle}>Switch to Admin View</Text>
+              <Text style={styles.sub}>Opens Admin interface after re-login</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#B45309" />
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity style={styles.logoutRow} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={colors.danger} />
           <Text style={{ fontSize: 14, fontWeight: '800', color: colors.danger, flex: 1 }}>Sign Out</Text>

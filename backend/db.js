@@ -97,6 +97,7 @@ const initializeDatabase = async () => {
       is_verified BOOLEAN NOT NULL DEFAULT TRUE,
       notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       role VARCHAR(20) NOT NULL DEFAULT 'user',
+      active_role VARCHAR(20),
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       last_active_at TIMESTAMP,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -105,6 +106,7 @@ const initializeDatabase = async () => {
 
     ALTER TABLE loan_solutions_users
     ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user',
+    ADD COLUMN IF NOT EXISTS active_role VARCHAR(20),
     ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
     ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP,
     ADD COLUMN IF NOT EXISTS employee_id VARCHAR(40),
@@ -113,6 +115,14 @@ const initializeDatabase = async () => {
     ADD COLUMN IF NOT EXISTS last_logout_at TIMESTAMP,
     ADD COLUMN IF NOT EXISTS current_screen VARCHAR(120),
     ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER;
+
+    UPDATE loan_solutions_users
+    SET active_role = CASE
+      WHEN role IN ('super_admin', 'admin') THEN 'super_admin'
+      WHEN role = 'staff_admin' THEN 'staff_admin'
+      ELSE NULL
+    END
+    WHERE active_role IS NULL;
 
     ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES loan_solutions_users(id) ON DELETE SET NULL;
