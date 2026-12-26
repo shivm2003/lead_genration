@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Modal, Alert, Linking, AppState, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Modal, Alert, Linking, AppState, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -265,8 +265,8 @@ export default function AdminCallQueueScreen({ navigation }) {
       )}
 
       <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
-        <View style={staffStyles.modalBg}>
-          <ScrollView style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Disposition & Next Lead</Text>
               <TouchableOpacity onPress={() => setOutcomeModal(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -314,7 +314,7 @@ export default function AdminCallQueueScreen({ navigation }) {
             />
             <GradientButton title="Save & Next Lead →" onPress={submitOutcomeAndNext} height={46} style={{ marginTop: 12, marginBottom: 16 }} />
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <LoadingOverlay visible={Boolean(savingText)} text={savingText || 'Saving…'} />
     </ScreenShell>

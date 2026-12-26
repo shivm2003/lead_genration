@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   ScrollView,
   StyleSheet,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   StatusBar,
   Dimensions,
@@ -77,7 +78,17 @@ export default function ScreenShell({
   style,
 }) {
   const insets = useSafeAreaInsets();
-  const bottomPad = showWave && !hasTabBar ? 74 + insets.bottom : 24;
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEvt, (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
+    const s2 = Keyboard.addListener(hideEvt, () => setKeyboardHeight(0));
+    return () => { s1.remove(); s2.remove(); };
+  }, []);
+
+  const bottomPad = (showWave && !hasTabBar ? 74 + insets.bottom : 24) + (keyboardHeight > 0 ? keyboardHeight + 24 : 0);
 
   return (
     <SafeAreaView style={[styles.safe, style]} edges={hasTabBar ? ['top'] : ['top']}>
@@ -85,7 +96,7 @@ export default function ScreenShell({
       <TopSkyBackdrop />
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {scroll ? (
           <ScrollView
@@ -96,6 +107,8 @@ export default function ScreenShell({
               contentStyle,
             ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
             showsVerticalScrollIndicator={false}
           >
             {children}

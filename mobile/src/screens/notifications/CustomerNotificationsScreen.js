@@ -106,3 +106,4 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 15, fontWeight: '800', color: colors.navy, marginTop: 8 },
   emptySub: { fontSize: 12.5, color: colors.textSecondary, textAlign: 'center', marginTop: 4 },
 });
+

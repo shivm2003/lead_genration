@@ -363,7 +363,26 @@ const initializeDatabase = async () => {
     ADD COLUMN IF NOT EXISTS callback_requested BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS callback_slot VARCHAR(60),
     ADD COLUMN IF NOT EXISTS callback_note TEXT,
-    ADD COLUMN IF NOT EXISTS callback_requested_at TIMESTAMP;
+    ADD COLUMN IF NOT EXISTS callback_requested_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS last_call_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS last_call_outcome VARCHAR(60),
+    ADD COLUMN IF NOT EXISTS call_count INTEGER NOT NULL DEFAULT 0;
+
+    UPDATE loan_solutions_calling_data c
+    SET
+      last_call_at = agg.last_at,
+      last_call_outcome = agg.last_outcome,
+      call_count = agg.cnt
+    FROM (
+      SELECT DISTINCT ON (ce.lead_id)
+        ce.lead_id,
+        ce.call_initiated_at AS last_at,
+        COALESCE(NULLIF(ce.call_outcome, ''), 'DIALLER_OPENED') AS last_outcome,
+        COUNT(*) OVER (PARTITION BY ce.lead_id)::int AS cnt
+      FROM loan_solutions_call_events ce
+      ORDER BY ce.lead_id, ce.call_initiated_at DESC, ce.id DESC
+    ) agg
+    WHERE c.id = agg.lead_id AND COALESCE(c.call_count, 0) = 0;
 
     UPDATE loan_solutions_whatsapp_logs w
     SET template_name = COALESCE(t.template_name, 'Custom Message')
@@ -611,6 +630,9 @@ const initializeDatabase = async () => {
     CREATE INDEX IF NOT EXISTS idx_ls_calling_callbacks
       ON loan_solutions_calling_data (callback_requested, callback_requested_at DESC)
       WHERE callback_requested = TRUE;
+
+    CREATE INDEX IF NOT EXISTS idx_ls_calling_call_count
+      ON loan_solutions_calling_data (call_count, assigned_admin_id);
 
     CREATE INDEX IF NOT EXISTS idx_ls_followups_admin_status
       ON loan_solutions_lead_followups (admin_id, followup_status, scheduled_at ASC);

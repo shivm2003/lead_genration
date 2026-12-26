@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, Linking, AppState, StyleSheet } from 'react-native';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, Linking, AppState, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +14,7 @@ import { staffApi } from '../../services/staffApi';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/spacing';
 
-const STATUS_FILTERS = ['all', 'callbacks', 'hearted', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
+const STATUS_FILTERS = ['all', 'callbacks', 'hearted', 'called', 'not_called', 'wa_sent', 'wa_not_sent', 'new', 'pending', 'interested', 'follow_up', 'not_interested', 'converted', 'invalid', 'do_not_contact'];
 const CALL_OUTCOMES = [
   'CONNECTED', 'NOT_ANSWERED', 'BUSY', 'SWITCHED_OFF',
   'INVALID_NUMBER', 'CALL_BACK_REQUIRED', 'CUSTOMER_INTERESTED', 'CUSTOMER_NOT_INTERESTED',
@@ -51,6 +51,8 @@ export default function AdminMyLeadsScreen({ navigation }) {
       const params = { page, limit: 50, search: search.trim() };
       if (filter === 'callbacks') params.callback = 'true';
       else if (filter === 'hearted') params.hearted = 'true';
+      else if (filter === 'called') params.callStatus = 'called';
+      else if (filter === 'not_called') params.callStatus = 'not_called';
       else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
       else if (filter !== 'all') params.status = filter;
@@ -112,6 +114,12 @@ export default function AdminMyLeadsScreen({ navigation }) {
     try {
       const idempKey = `${lead.id}-${Math.floor(Date.now() / 5000)}`;
       const res = await staffApi.initiateCall(token, lead.id, idempKey);
+      const cs = res.leadCallSummary || {};
+      setLeads((prev) => prev.map((x) => (
+        x.id === lead.id
+          ? { ...x, callCount: cs.callCount ?? (Number(x.callCount || 0) + 1), lastCallOutcome: cs.lastCallOutcome || x.lastCallOutcome || 'DIALLER_OPENED' }
+          : x
+      )));
       pendingCallRef.current = { callEventId: res.callEventId, lead };
       await Linking.openURL(res.dialUrl);
     } catch (err) {
@@ -125,9 +133,18 @@ export default function AdminMyLeadsScreen({ navigation }) {
   const submitOutcome = async () => {
     if (!outcomeModal) return;
     try {
-      await staffApi.recordCallOutcome(token, outcomeModal.callEventId, { outcome, notes: outcomeNotes });
+      const res = await staffApi.recordCallOutcome(token, outcomeModal.callEventId, { outcome, notes: outcomeNotes });
+      const cs = res.leadCallSummary || {};
+      const lid = outcomeModal.lead?.id;
+      if (lid) {
+        setLeads((prev) => prev.map((x) => (
+          x.id === lid
+            ? { ...x, callCount: cs.callCount ?? Math.max(1, Number(x.callCount || 0)), lastCallOutcome: cs.lastCallOutcome || outcome }
+            : x
+        )));
+      }
       setOutcomeModal(null);
-      Alert.alert('Saved', 'Call outcome recorded.');
+      toast.show('Call outcome saved', 'success');
       load();
     } catch (err) {
       Alert.alert('Error', err.message);
@@ -270,6 +287,19 @@ export default function AdminMyLeadsScreen({ navigation }) {
                   </Text>
                 </View>
               )}
+              {lead.callCount > 0 ? (
+                <View style={styles.callBadge}>
+                  <Ionicons name="call" size={12} color="#1D4ED8" />
+                  <Text style={styles.callBadgeTxt} numberOfLines={1}>
+                    Called · {String(lead.lastCallOutcome || 'DIALLER_OPENED').replace(/_/g, ' ')}
+                    {lead.callCount > 1 ? ` (${lead.callCount}x)` : ''}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.notCalledBadge}>
+                  <Text style={styles.notCalledTxt}>Not Called</Text>
+                </View>
+              )}
               {lead.whatsappSentCount > 0 && (
                 <View style={styles.waBadge}>
                   <Ionicons name="checkmark-circle" size={13} color="#065F46" />
@@ -326,8 +356,8 @@ export default function AdminMyLeadsScreen({ navigation }) {
 
       {/* Post-call Outcome Modal */}
       <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Record Call Outcome</Text>
               <TouchableOpacity onPress={() => setOutcomeModal(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -350,15 +380,15 @@ export default function AdminMyLeadsScreen({ navigation }) {
               ))}
             </ScrollView>
             <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={outcomeNotes} onChangeText={setOutcomeNotes} placeholder="Enter summary of call…" />
-            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* WhatsApp Template Modal */}
       <Modal visible={Boolean(waLead)} transparent animationType="slide" onRequestClose={() => setWaLead(null)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Send WhatsApp</Text>
               <TouchableOpacity onPress={() => setWaLead(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -374,9 +404,9 @@ export default function AdminMyLeadsScreen({ navigation }) {
             </ScrollView>
             <Text style={staffStyles.label}>Message Preview (editable)</Text>
             <TextInput style={[staffStyles.input, { height: 120, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={waMessage} onChangeText={setWaMessage} />
-            <GradientButton title="Open WhatsApp" onPress={sendWhatsApp} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Open WhatsApp" onPress={sendWhatsApp} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
       <CreateLeadModal
         visible={createOpen}
@@ -411,5 +441,9 @@ const styles = StyleSheet.create({
   waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 230 },
   cbBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#FFE4E6' },
   cbBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#9F1239' },
+  callBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#DBEAFE' },
+  callBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#1D4ED8', maxWidth: 230 },
+  notCalledBadge: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  notCalledTxt: { fontSize: 10.5, fontWeight: '700', color: '#64748B' },
 });
 

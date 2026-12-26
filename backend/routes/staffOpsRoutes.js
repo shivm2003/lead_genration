@@ -135,6 +135,18 @@ function createStaffOpsRouter(pool) {
         [leadId, req.staff.userId, req.staff.sessionId, phone, idempotencyKey]
       );
       const callEventId = ins.rows[0].id;
+      const callUpd = await pool.query(
+        `
+          UPDATE loan_solutions_calling_data
+          SET last_call_at = CURRENT_TIMESTAMP,
+              last_call_outcome = COALESCE(NULLIF(last_call_outcome, ''), 'DIALLER_OPENED'),
+              call_count = COALESCE(call_count, 0) + 1,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1
+          RETURNING call_count, last_call_outcome;
+        `,
+        [leadId]
+      );
       await writeAuditLog(pool, {
         actorId: req.staff.userId,
         actorRole: req.staff.staffRole,
@@ -152,7 +164,11 @@ function createStaffOpsRouter(pool) {
         callEventId,
         dialUrl: `tel:+91${phone}`,
         customerName: lead.full_name,
-        status: 'CALL_INITIATED'
+        status: 'CALL_INITIATED',
+        leadCallSummary: {
+          callCount: Number(callUpd.rows[0]?.call_count || 1),
+          lastCallOutcome: callUpd.rows[0]?.last_call_outcome || 'DIALLER_OPENED'
+        }
       });
     } catch (err) {
       console.error('[StaffCalls] Initiate error:', err.message);
@@ -178,13 +194,24 @@ function createStaffOpsRouter(pool) {
         `UPDATE loan_solutions_call_events SET call_outcome = $2, outcome_notes = $3, outcome_recorded_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, lead_id, call_outcome, outcome_notes, outcome_recorded_at;`,
         [id, outcome, notes]
       );
+      const leadCallUpd = await pool.query(
+        `UPDATE loan_solutions_calling_data SET last_call_outcome = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING call_count, last_call_outcome;`,
+        [evRes.rows[0].lead_id, outcome]
+      );
       if (notes) {
         await pool.query(
           `INSERT INTO loan_solutions_calling_notes (calling_id, note_type, content, created_by) VALUES ($1, 'call_outcome', $2, $3);`,
           [evRes.rows[0].lead_id, `Call Outcome (${outcome.replace(/_/g, ' ')}): ${notes}`, req.staff.name]
         );
       }
-      res.json({ success: true, call: upd.rows[0] });
+      res.json({
+        success: true,
+        call: upd.rows[0],
+        leadCallSummary: {
+          callCount: Number(leadCallUpd.rows[0]?.call_count || 1),
+          lastCallOutcome: leadCallUpd.rows[0]?.last_call_outcome || outcome
+        }
+      });
     } catch (err) {
       res.status(500).json({ error: 'Failed to save call outcome.' });
     }

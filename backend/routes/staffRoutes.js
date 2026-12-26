@@ -170,6 +170,8 @@ function sanitizeLeadForStaff(row, isSuperAdmin) {
     lastWhatsAppTemplateId: row.last_whatsapp_template_id || null,
     lastWhatsAppTemplateName: row.last_whatsapp_template_name || null,
     whatsappSentCount: Number(row.whatsapp_sent_count || 0),
+    callCount: Number(row.call_count || 0),
+    lastCallOutcome: row.last_call_outcome || null,
     isHearted: Boolean(row.is_hearted),
     heartedAt: row.hearted_at || null,
     heartedBy: row.hearted_by || null,
@@ -184,7 +186,7 @@ function sanitizeLeadForStaff(row, isSuperAdmin) {
     assignedAt: row.assigned_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    ...(isSuperAdmin ? { customFields: row.custom_fields || {}, convertedLeadId: row.converted_lead_id || null } : {})
+    ...(isSuperAdmin ? { customFields: row.custom_fields || {}, convertedLeadId: row.converted_lead_id || null, lastCallAt: row.last_call_at || null } : {})
   };
 }
 
@@ -1591,6 +1593,12 @@ function createStaffRouter(pool) {
       }
       if (String(req.query.directEnquiry || '').toLowerCase() === 'true') {
         conditions.push('c.is_direct_customer_enquiry = TRUE');
+      }
+      const callStatus = String(req.query.callStatus || '').trim().toLowerCase();
+      if (callStatus === 'called') {
+        conditions.push('COALESCE(c.call_count, 0) > 0');
+      } else if (callStatus === 'not_called') {
+        conditions.push('COALESCE(c.call_count, 0) = 0');
       }
       const search = String(req.query.search || '').trim();
       if (search) {

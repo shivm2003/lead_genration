@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Image, Modal, Alert, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Image, Modal, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -241,7 +241,7 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
       />
 
       <Modal visible={cbOpen} transparent animationType="slide" onRequestClose={() => setCbOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(11,34,83,0.4)', justifyContent: 'flex-end' }}>
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(11,34,83,0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={{ backgroundColor: colors.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <Text style={{ fontSize: 17, fontWeight: '800', color: colors.navy }}>Request Callback</Text>
@@ -273,7 +273,7 @@ export default function EnquiryTrackingScreen({ navigation, route }) {
             />
             <GradientButton title="Confirm Callback Request" onPress={sendCallback} style={{ marginTop: 12 }} />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <LoadingOverlay visible={cbSaving} text="Sending callback request…" />
     </ScreenShell>

@@ -17,6 +17,8 @@ const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'callback', label: 'Callbacks', isCb: true },
   { key: 'hearted', label: 'Hearted', isHeart: true },
+  { key: 'called', label: 'Called' },
+  { key: 'not_called', label: 'Not Called' },
   { key: 'wa_sent', label: 'WA Sent', isWa: true },
   { key: 'wa_not_sent', label: 'WA Not Sent', isWa: true },
   { key: 'unassigned', label: 'Unassigned', isAssign: true },
@@ -75,6 +77,8 @@ export default function SALeadDatabaseScreen({ navigation }) {
       const params = { page, limit: 50, search: search.trim() };
       if (filter === 'hearted') params.hearted = 'true';
       else if (filter === 'callback') params.callback = 'true';
+      else if (filter === 'called') params.callStatus = 'called';
+      else if (filter === 'not_called') params.callStatus = 'not_called';
       else if (filter === 'assigned' || filter === 'unassigned') params.assigned = filter;
       else if (filter === 'wa_sent') params.waStatus = 'sent';
       else if (filter === 'wa_not_sent') params.waStatus = 'not_sent';
@@ -200,6 +204,19 @@ export default function SALeadDatabaseScreen({ navigation }) {
                         </Text>
                       </View>
                     )}
+                    {lead.callCount > 0 ? (
+                      <View style={styles.callBadge}>
+                        <Ionicons name="call" size={12} color="#1D4ED8" />
+                        <Text style={styles.callBadgeTxt} numberOfLines={1}>
+                          Called · {String(lead.lastCallOutcome || 'DIALLER_OPENED').replace(/_/g, ' ')}
+                          {lead.callCount > 1 ? ` (${lead.callCount}x)` : ''} · {formatIST(lead.lastCallAt)}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.notCalledBadge}>
+                        <Text style={styles.notCalledTxt}>Not Called</Text>
+                      </View>
+                    )}
                     {lead.whatsappSentCount > 0 && (
                       <View style={styles.waBadge}>
                         <Ionicons name="checkmark-circle" size={13} color="#065F46" />
@@ -303,5 +320,9 @@ const styles = StyleSheet.create({
   waBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#065F46', maxWidth: 240 },
   cbBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#FFE4E6' },
   cbBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#9F1239' },
+  callBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#DBEAFE' },
+  callBadgeTxt: { fontSize: 10.5, fontWeight: '800', color: '#1D4ED8', maxWidth: 245 },
+  notCalledBadge: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  notCalledTxt: { fontSize: 10.5, fontWeight: '700', color: '#64748B' },
 });
 

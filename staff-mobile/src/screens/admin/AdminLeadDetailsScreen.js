@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, Alert, Linking, AppState, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, Alert, Linking, AppState, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
 import BrandHeader from '../../components/BrandHeader';
@@ -317,6 +317,19 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
             </View>
           </View>
         )}
+        {lead.callCount > 0 ? (
+          <View style={styles.callBadge}>
+            <Ionicons name="call" size={13} color="#1D4ED8" />
+            <Text style={styles.callBadgeTxt}>
+              Called · {String(lead.lastCallOutcome || 'DIALLER_OPENED').replace(/_/g, ' ')} ({lead.callCount}x)
+              {isSuperAdmin && lead.lastCallAt ? ` · ${formatIST(lead.lastCallAt)}` : ''}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.notCalledBadge}>
+            <Text style={styles.notCalledTxt}>Not Called Yet</Text>
+          </View>
+        )}
         {lead.whatsappSentCount > 0 && (
           <View style={styles.waBadge}>
             <Ionicons name="checkmark-circle" size={14} color="#065F46" />
@@ -448,8 +461,8 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
       </SectionCard>
 
       <Modal visible={Boolean(outcomeModal)} transparent animationType="slide" onRequestClose={() => setOutcomeModal(null)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Record Call Outcome</Text>
               <TouchableOpacity onPress={() => setOutcomeModal(null)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -462,14 +475,14 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
               ))}
             </View>
             <TextInput style={[staffStyles.input, staffStyles.textarea, { marginTop: 8 }]} multiline value={outcomeNotes} onChangeText={setOutcomeNotes} placeholder="Call notes…" />
-            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Save Call Outcome" onPress={submitOutcome} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={waOpen} transparent animationType="slide" onRequestClose={() => setWaOpen(false)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Send WhatsApp</Text>
               <TouchableOpacity onPress={() => setWaOpen(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -483,13 +496,13 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
               ))}
             </ScrollView>
             <TextInput style={[staffStyles.input, { height: 120, paddingTop: 10, textAlignVertical: 'top' }]} multiline value={waMessage} onChangeText={setWaMessage} />
-            <GradientButton title="Open WhatsApp" onPress={sendWa} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Open WhatsApp" onPress={sendWa} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
       <Modal visible={editOpen} transparent animationType="slide" onRequestClose={() => setEditOpen(false)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Edit Lead Requirements</Text>
               <TouchableOpacity onPress={() => setEditOpen(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -512,9 +525,9 @@ export default function AdminLeadDetailsScreen({ navigation, route }) {
             <TextInput style={staffStyles.input} value={edCompany} onChangeText={setEdCompany} placeholder="Company" />
             <Text style={staffStyles.label}>Alternate Mobile</Text>
             <TextInput style={staffStyles.input} keyboardType="phone-pad" value={edAltPhone} onChangeText={setEdAltPhone} placeholder="10-digit alternate number" />
-            <GradientButton title="Save Details" onPress={saveEditDetails} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Save Details" onPress={saveEditDetails} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
       <LoadingOverlay visible={Boolean(savingText)} text={savingText || 'Updating…'} />
     </ScreenShell>
@@ -547,5 +560,9 @@ const styles = StyleSheet.create({
   cbBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, padding: 10, borderRadius: radii.md, backgroundColor: '#FFE4E6', borderWidth: 1, borderColor: '#FECDD3' },
   cbTitle: { fontSize: 12, fontWeight: '800', color: '#9F1239' },
   cbNote: { fontSize: 11.5, color: '#881337', marginTop: 2 },
+  callBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, marginTop: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: '#DBEAFE' },
+  callBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#1D4ED8' },
+  notCalledBadge: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  notCalledTxt: { fontSize: 11, fontWeight: '700', color: '#64748B' },
 });
 

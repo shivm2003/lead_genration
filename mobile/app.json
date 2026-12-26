@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.loansolutions.app",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#EBF5FF",
         "foregroundImage": "./assets/android-icon-foreground.png",

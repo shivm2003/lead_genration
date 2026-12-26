@@ -128,3 +128,4 @@ const styles = StyleSheet.create({
   chipTxt: { fontSize: 11.5, fontWeight: '700', color: colors.navy },
   chipTxtActive: { color: colors.white },
 });
+

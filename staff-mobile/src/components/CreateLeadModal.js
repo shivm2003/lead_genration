@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, StyleSheet } from 'react-native';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Modal, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GradientButton from './GradientButton';
 import { staffStyles } from './StaffUI';
@@ -117,7 +117,7 @@ export default function CreateLeadModal({ visible, onClose, onCreated }) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={staffStyles.modalBg}>
+      <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={staffStyles.modalSheet}>
           <View style={staffStyles.modalHead}>
             <View>
@@ -271,7 +271,7 @@ export default function CreateLeadModal({ visible, onClose, onCreated }) {
             style={{ marginTop: 12 }}
           />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

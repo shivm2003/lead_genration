@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, Modal, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, Modal, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet, Alert } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenShell from '../../components/ScreenShell';
@@ -384,8 +384,8 @@ export default function SADashboardScreen({ navigation }) {
       </Modal>
 
       <Modal visible={alertModal} transparent animationType="slide" onRequestClose={() => setAlertModal(false)}>
-        <View style={staffStyles.modalBg}>
-          <View style={staffStyles.modalSheet}>
+        <KeyboardAvoidingView style={staffStyles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={staffStyles.modalSheet} keyboardShouldPersistTaps="handled">
             <View style={staffStyles.modalHead}>
               <Text style={staffStyles.modalTitle}>Broadcast Alert to Admins</Text>
               <TouchableOpacity onPress={() => setAlertModal(false)}><Ionicons name="close" size={24} color={colors.navy} /></TouchableOpacity>
@@ -394,9 +394,9 @@ export default function SADashboardScreen({ navigation }) {
             <TextInput style={staffStyles.input} value={alertTitle} onChangeText={setAlertTitle} placeholder="e.g. Urgent: Clear overdue follow-ups by 5 PM" />
             <Text style={staffStyles.label}>Message</Text>
             <TextInput style={[staffStyles.input, staffStyles.textarea]} multiline value={alertBody} onChangeText={setAlertBody} placeholder="Write announcement for all active Admins…" />
-            <GradientButton title="Send Broadcast Alert" onPress={sendBroadcast} height={46} style={{ marginTop: 12 }} />
-          </View>
-        </View>
+            <GradientButton title="Send Broadcast Alert" onPress={sendBroadcast} height={46} style={{ marginTop: 12, marginBottom: 14 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
       <LoadingOverlay visible={sendingAlert} text="Sending alert to Admins…" />
     </ScreenShell>
